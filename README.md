@@ -1,4 +1,7 @@
-# RAM, GPU & PS5 Pro Watch
+> [!WARNING]  
+> Pure vibes / made for personal use.
+
+# RAM & GPU Watch
 
 A Discord bot for desktop DDR5 RAM and Radeon RX 9070 XT listings from Paradigit, MemoryC, Caseking, Amazon Ireland, Amazon Germany, Amazon UK, Elara, Overclockers UK, Scan UK, and CeX Ireland. A separate PS5 Pro section tracks Smyths, Currys, DID Electrical, Harvey Norman, Very and Amazon Ireland.
 
