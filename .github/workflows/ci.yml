@@ -89,3 +89,6 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install -r requirements-gateway.txt
           .venv/bin/python -c 'import aiohttp, discord, discord_gateway'
+
+      - name: Run Discord launcher tests
+        run: .venv/bin/python -m unittest discover -s tests -v

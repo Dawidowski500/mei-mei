@@ -1,0 +1,68 @@
+{
+  "checked_at": 1796800000,
+  "complete": 14,
+  "partial": 1,
+  "failed": 2,
+  "sent": 1,
+  "notification_failed": false,
+  "targets": {
+    "gpu_under_eur": 850,
+    "ram_under_eur": { "16": 150, "32": 300 },
+    "ps5_pro_under_eur": 750
+  },
+  "deals": [
+    {
+      "watch": "RX 9070 XT",
+      "title": "Test RX 9070 XT",
+      "url": "https://example.com/gpu",
+      "retailer": "Paradigit",
+      "cents": 84999,
+      "delivered": true,
+      "estimated": false
+    }
+  ],
+  "current_best": [
+    {
+      "watch": "RX 9070 XT",
+      "title": "Test RX 9070 XT",
+      "url": "https://example.com/gpu",
+      "retailer": "Paradigit",
+      "cents": 84999,
+      "delivered": true,
+      "estimated": false
+    }
+  ],
+  "amazon_best": [],
+  "amazon_failed": [],
+  "amazon_uk_rate_missing": false,
+  "comparison_watches": ["RX 9070 XT"],
+  "ps5_pro": [
+    {
+      "retailer": "Smyths",
+      "title": "Sony PlayStation 5 Pro Console",
+      "url": "https://www.smythstoys.com/ps5-pro",
+      "cents": 74999,
+      "stock": "InStock",
+      "check_failed": false,
+      "cached_at": null
+    },
+    {
+      "retailer": "DID Electrical",
+      "title": "Sony PlayStation 5 Pro Console",
+      "url": "https://www.did.ie/ps5-pro",
+      "cents": 79999,
+      "stock": "Unavailable",
+      "check_failed": true,
+      "cached_at": 1796799000
+    },
+    {
+      "retailer": "Very",
+      "title": null,
+      "url": null,
+      "cents": null,
+      "stock": "Unknown",
+      "check_failed": true,
+      "cached_at": null
+    }
+  ]
+}
