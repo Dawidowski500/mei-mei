@@ -36,7 +36,13 @@ impl Snapshot {
             .filter(move |offer| offer.retailer == retailer)
     }
 
-    fn record(&mut self, retailer: Retailer, offers: Vec<Offer>, complete: bool) {
+    fn record(
+        &mut self,
+        category: Category,
+        retailer: Retailer,
+        offers: Vec<Offer>,
+        complete: bool,
+    ) {
         for offer in &offers {
             let Some(price) = offer.tracked_price() else {
                 continue;
@@ -52,7 +58,9 @@ impl Snapshot {
         }
         let refreshed_ids: HashSet<_> = offers.iter().map(|offer| offer.id.as_str()).collect();
         self.offers.retain(|offer| {
-            offer.retailer != retailer || (!complete && !refreshed_ids.contains(offer.id.as_str()))
+            offer.retailer != retailer
+                || !category.matches(&offer.title, "")
+                || (!complete && !refreshed_ids.contains(offer.id.as_str()))
         });
         self.offers.extend(offers);
         if complete {
@@ -84,10 +92,7 @@ pub fn load(path: &Path) -> Result<State> {
         Ok(file) => {
             let mut state: State = serde_json::from_reader(io::BufReader::new(file))
                 .context("reading saved prices")?;
-            let ram = &mut state[Category::Ram.index()];
-            ram.offers
-                .retain(|offer| !crate::catalog::is_laptop_ram(&offer.title));
-            for offer in &mut ram.offers {
+            for offer in &mut state[Category::Ram.index()].offers {
                 if offer.ram_gb.is_none() {
                     offer.ram_gb = Category::Ram.ram_capacity(&offer.title, "");
                 }
@@ -127,13 +132,13 @@ pub fn update(
             .open(dir.join("prices.lock"))?;
         lock.lock()?;
         let mut saved = load(path)?;
-        saved[index].record(retailer, offers.take().unwrap(), complete);
+        saved[index].record(category, retailer, offers.take().unwrap(), complete);
         let result = write(path, dir, &saved);
         state[index] = std::mem::take(&mut saved[index]);
         result
     })();
     if let Some(offers) = offers {
-        state[index].record(retailer, offers, complete);
+        state[index].record(category, retailer, offers, complete);
     }
     result.context("saving price history")
 }
@@ -154,7 +159,7 @@ mod tests {
     fn offer(retailer: Retailer, id: &str, price: u64) -> Offer {
         Offer {
             id: id.into(),
-            title: "Test listing".into(),
+            title: "DDR5 Radeon RX 9070 XT test listing".into(),
             url: "https://example.com/".into(),
             price: Some(price),
             stock: Availability::InStock,
@@ -223,7 +228,7 @@ mod tests {
         let mut snapshot = Snapshot::default();
         snapshot.checked.insert(store, 10);
         snapshot.offers.push(offer(store, "2", 15000));
-        snapshot.record(store, vec![offer(store, "1", 9000)], false);
+        snapshot.record(Category::Ram, store, vec![offer(store, "1", 9000)], false);
         assert_eq!(snapshot.offers.len(), 2);
         assert_eq!(snapshot.checked[&store], 10);
     }
@@ -232,7 +237,7 @@ mod tests {
     fn old_cache_loads_as_paradigit_with_original_history() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prices.json");
-        fs::write(&path, r#"[{"offers":[{"id":"1","title":"DDR5 2x16GB RAM kit","url":"https://www.paradigit.ie/","price":10000,"stock":"InStock"},{"id":"2","title":"DDR5 32GB SO DIMM","url":"https://www.amazon.ie/","price":3000,"stock":"InStock","retailer":"AmazonIe","ram_gb":32}],"history":{"1":{"low":10995,"last":10995,"change":0}},"updated":10},{"offers":[],"history":{},"updated":null}]"#).unwrap();
+        fs::write(&path, r#"[{"offers":[{"id":"1","title":"DDR5 2x16GB RAM kit","url":"https://www.paradigit.ie/","price":10000,"stock":"InStock"}],"history":{"1":{"low":10995,"last":10995,"change":0}},"updated":10},{"offers":[],"history":{},"updated":null}]"#).unwrap();
         let loaded = load(&path).unwrap();
         let offer = &loaded[0].offers[0];
         assert_eq!(offer.retailer, Retailer::Paradigit);
@@ -241,6 +246,5 @@ mod tests {
         assert_eq!(loaded[0].checked[&Retailer::Paradigit], 10);
         assert_eq!(offer.ram_gb, Some(32));
         assert_eq!(loaded[0].offers_from(Retailer::Paradigit).count(), 1);
-        assert_eq!(loaded[0].offers_from(Retailer::AmazonIe).count(), 0);
     }
 }

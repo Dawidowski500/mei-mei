@@ -30,6 +30,8 @@ def scan_status(report):
     limits = []
     if targets.get("gpu_under_eur"):
         limits.append(f"RX 9070 XT under €{targets['gpu_under_eur']}")
+    if targets.get("ps5_pro_under_eur"):
+        limits.append(f"PS5 Pro under €{targets['ps5_pro_under_eur']}")
     limits.extend(
         f"{gb} GB DDR5 under €{target}"
         for gb, target in sorted(targets["ram_under_eur"].items(), key=lambda entry: int(entry[0]))

@@ -1,12 +1,6 @@
-# RAM & GPU Watch
+# RAM, GPU & PS5 Pro Watch
 
-A Discord bot for desktop DDR5 RAM and Radeon RX 9070 XT listings from Paradigit, MemoryC, Caseking, Amazon Ireland, Amazon Germany, Amazon UK, Elara, Overclockers UK, Scan UK, and CeX Ireland.
-
-## Pull request checks
-
-GitHub Actions runs **Test Mei Mei** when a pull request opens or changes. It checks Rust formatting, lint, tests and the release build, then verifies that the Python Discord launcher and its dependencies can be imported. The checks run without a bot token or live Discord and retailer calls. Results appear in the pull request’s **Checks** tab.
-
-**Check .env and .gitignore** fails if a pull request adds or modifies `.env` or `.env.*` in any directory. It allows removing those files and warns when any `.gitignore` changes so the diff can be reviewed. The check logs filenames only.
+A Discord bot for DDR5 RAM and Radeon RX 9070 XT listings from Paradigit, MemoryC, Caseking, Amazon Ireland, Amazon Germany, Amazon UK, Elara, Overclockers UK, and Scan UK, plus PS5 Pro price and stock alerts from Smyths Toys Ireland and Currys Ireland.
 
 ## Run the Discord bot
 
@@ -20,36 +14,38 @@ python3 -m venv .venv
 (set -a; . ./.env && .venv/bin/python discord_gateway.py)
 ```
 
-The launcher runs the watcher and connects to Discord for presence, slash commands, and embeds. It scans at startup and every 15 minutes by default. It checks up to three catalog pages per category, with one page per category at Scan and each Amazon storefront. Pass `--interval 10` or `--pages 5` to change the polling interval or catalog depth. Run `cargo run --release -- --check` with the same environment variables for a single alert check.
+The launcher runs the watcher and connects to Discord for presence, slash commands, and embeds. It scans at startup and every 15 minutes by default. It checks up to three catalog pages per category, with one page per category at Scan, Smyths, Currys, and each Amazon storefront. Elara's RAM catalog covers desktop DDR5. Pass `--interval 10` or `--pages 5` to change the polling interval or catalog depth. Run `cargo run --release -- --check` with the same environment variables for a single alert check.
 
 ## Prices and Irish delivery
 
 - Paradigit delivered prices add €9.95 per single-item order. [Paradigit shipping policy](https://www.paradigit.ie/customer-service/order-delivery/shipping-methods/)
 - MemoryC delivered prices use the Irish shipping charge shown on each listing, including free shipping when explicitly shown. [MemoryC Irish catalog](https://www.memoryc.ie/computer-memory/ddr5/c-251?fc=IE)
 - Elara delivered prices include €5.95 shipping below €250 and free shipping above €250. A listing at exactly €250 shows **Checkout**. [Elara delivery policy](https://www.elara.ie/delivery.aspx)
-- CeX Ireland listings are labelled **CeX IE (used)**. The watcher uses the Desktop DDR5 category for RAM and searches for `9070xt` for the GPU. It checks stock available for online delivery and adds €4.95 for single-item orders under €100. Orders of €100 or more qualify for free delivery. [CeX Desktop DDR5](https://ie.webuy.com/search/?categoryIds=1086&categoryName=Memory+-+Desktop+DDR5&sortBy=prod_cex_ie_price_asc) · [CeX RX 9070 XT search](https://ie.webuy.com/search?stext=9070xt) · [CeX Ireland delivery fees](https://ie.support.webuy.com/support/solutions/articles/80000944225-what-are-your-delivery-fees)
 - Amazon, Caseking, Overclockers UK, and Scan UK show **Checkout** for the Irish delivered total. Set your Republic of Ireland address in the browser to verify eligibility, shipping, VAT and any import charges. Amazon UK, Overclockers UK, and Scan UK list prices in GBP. The Scan catalog excludes refurbished listings and bundles. [Amazon UK import charges](https://digprjsurvey.amazon.co.uk/csad/help/node/G8VRJ7Y8Z3T5WPV3) · [Caseking delivery costs](https://www.caseking.de/en/cp/shipping_costs/cp_000014.html) · [Overclockers UK delivery](https://help.overclockers.co.uk/hc/en-gb/articles/25405437428125-Do-you-deliver-to-Ireland) · [Scan UK delivery](https://www.scan.co.uk/help/orders/delivery/delivery-europe)
 
-Priced Amazon listings count as in stock unless Amazon explicitly marks them unavailable. The watcher converts GBP item prices to estimated euros using the latest available ECB reference rate and caches the rate alongside price history. RAM capacities refer to the full kit. The watcher excludes laptop SO-DIMMs from all stores, including cached Amazon comparisons. [ECB reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
+Priced Amazon listings count as in stock unless Amazon explicitly marks them unavailable. The watcher converts GBP item prices to estimated euros using the latest available ECB reference rate and caches the rate alongside price history. RAM capacities refer to the full kit. [ECB reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
 
 ## Discord price alerts
 
-Default targets are strictly below €850 for an RX 9070 XT, €150 for a 16 GB kit, €300 for a 32 GB kit, and €600 for a 64 GB kit. Edit `${XDG_CONFIG_HOME:-$HOME/.config}/ram-gpu-watch/alerts.json` to override them. RAM keys are total kit capacities in GB and values are whole euro amounts. Omit a RAM size from the map to disable its alerts, or set the GPU target to `null` to disable GPU alerts.
+Default targets are strictly below €850 for an RX 9070 XT, €900 for a PS5 Pro, €150 for a 16 GB kit, €300 for a 32 GB kit, and €600 for a 64 GB kit. Edit `${XDG_CONFIG_HOME:-$HOME/.config}/ram-gpu-watch/alerts.json` to override them. RAM keys are total kit capacities in GB and values are whole euro amounts. Omit a RAM size from the map to disable its price alerts, set `gpu_under_eur` to `null` to disable GPU alerts, or set `ps5_pro_under_eur` to `null` to disable PS5 Pro price alerts. Smyths and Currys restock alerts remain active when the PS5 Pro price target is disabled.
 
 ```json
 {
   "gpu_under_eur": 850,
+  "ps5_pro_under_eur": 900,
   "ram_under_eur": { "16": 150, "32": 300, "64": 600 }
 }
 ```
 
 **Deal** uses the delivered price where available. **Check checkout** uses the item price when Irish shipping or charges are unknown. The bot alerts on in-stock listings and follows the watcher's existing stock assumption for priced Amazon listings. A listing alerts again after a later check puts it at or above the target or reports it as out of stock. Failed Discord posts are retried on subsequent checks. A failed storefront check preserves the existing alert history. The bot keeps its alert history per channel.
 
+PS5 Pro alerts also watch availability at Smyths and Currys. When either site reports a listing in stock, the bot posts once for that stock period; it posts a deal alert when the price is under €900 and an **In stock** alert when the price is higher. An out-of-stock result rearms the alert for the next restock.
+
 ## Slash commands and channel panels
 
 - `/status` shows the last scan time, check results, and alert thresholds.
 - `/deals` shows the lowest qualifying price found for each target in the last scan, including listings already posted as alerts.
-- `/current-best` and the **Current Best** panel compare the cheapest in-stock listing from all stores with the cheapest across Amazon Ireland, Germany, and the UK. The comparison covers RX 9070 XT, 8 GB, 16 GB, 32 GB, 64 GB, and any extra RAM sizes with active targets. It includes prices above alert thresholds and uses delivered prices where available. Item prices with unknown Irish fees are marked **check checkout**. Priced Amazon listings use the same stock rules as alerts.
+- `/current-best` and the **Current Best** panel compare the cheapest in-stock listing from all stores with the cheapest across Amazon Ireland, Germany, and the UK. The comparison covers RX 9070 XT, PS5 Pro, 8 GB, 16 GB, 32 GB, 64 GB, and any extra RAM sizes with active targets. It includes prices above alert thresholds and uses delivered prices where available. Item prices with unknown Irish fees are marked **check checkout**. Priced Amazon listings use the same stock rules as alerts.
 
 The comparison lists failed Amazon checks. When a watch has no fresh Amazon result, a saved listing from a failed storefront can appear with its last-check time. Cached prices stay outside the all-store comparison and alert decisions.
 

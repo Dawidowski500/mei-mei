@@ -54,12 +54,20 @@ impl Bot {
     }
 
     pub fn notify(&self, offer: &Offer, cents: u64, delivered: bool) -> Result<()> {
+        self.post(payload(offer, cents, delivered))
+    }
+
+    pub fn notify_stock(&self, offer: &Offer, cents: u64) -> Result<()> {
+        self.post(stock_payload(offer, cents))
+    }
+
+    fn post(&self, body: Value) -> Result<()> {
         let endpoint = format!(
             "https://discord.com/api/v10/channels/{}/messages",
             self.channel_id
         );
         let auth = format!("Bot {}", self.token);
-        let body = payload(offer, cents, delivered).to_string();
+        let body = body.to_string();
         let post = || {
             self.agent
                 .post(&endpoint)
@@ -109,13 +117,23 @@ fn retry_delay(body: Option<&str>) -> Option<Duration> {
 }
 
 fn payload(offer: &Offer, cents: u64, delivered: bool) -> Value {
+    alert_payload(offer, cents, delivered, false)
+}
+
+fn stock_payload(offer: &Offer, cents: u64) -> Value {
+    alert_payload(offer, cents, false, true)
+}
+
+fn alert_payload(offer: &Offer, cents: u64, delivered: bool, stock_alert: bool) -> Value {
     let estimated = if offer.retailer.currency() == '£' {
         "≈"
     } else {
         ""
     };
     let price = format!("{estimated}{}", money('€', cents));
-    let (kind, basis) = if delivered {
+    let (kind, basis) = if stock_alert {
+        ("In stock", "item price")
+    } else if delivered {
         ("Deal", "delivered")
     } else {
         ("Check checkout", "item price")
