@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
 use crate::catalog::{Category, Offer, Retailer};
-use crate::fx::Rate;
 
 #[derive(Default, Deserialize, Serialize)]
 pub struct History {
@@ -31,19 +30,10 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub fn sort_offers(&mut self, rate: Option<&Rate>) {
-        self.offers.sort_by_key(|offer| offer.sort_key(rate));
-    }
-
-    pub fn offers_for(
-        &self,
-        retailer: Option<Retailer>,
-        ram_gb: Option<u16>,
-    ) -> impl Iterator<Item = &Offer> {
-        self.offers.iter().filter(move |offer| {
-            retailer.is_none_or(|retailer| offer.retailer == retailer)
-                && ram_gb.is_none_or(|ram_gb| offer.ram_gb == Some(ram_gb))
-        })
+    pub fn offers_from(&self, retailer: Retailer) -> impl Iterator<Item = &Offer> {
+        self.offers
+            .iter()
+            .filter(move |offer| offer.retailer == retailer)
     }
 
     fn record(&mut self, retailer: Retailer, offers: Vec<Offer>, complete: bool) {
@@ -65,7 +55,6 @@ impl Snapshot {
             offer.retailer != retailer || (!complete && !refreshed_ids.contains(offer.id.as_str()))
         });
         self.offers.extend(offers);
-        self.sort_offers(None);
         if complete {
             self.checked.insert(retailer, now());
         }
@@ -101,7 +90,6 @@ pub fn load(path: &Path) -> Result<State> {
                 }
             }
             for snapshot in &mut state {
-                snapshot.sort_offers(None);
                 if let Some(timestamp) = snapshot.updated.take() {
                     snapshot
                         .checked
@@ -171,61 +159,6 @@ mod tests {
             shipping: None,
             ram_gb: None,
         }
-    }
-
-    #[test]
-    fn cached_and_refreshed_prices_sort_before_stock_and_shipping() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("prices.json");
-        let mut cheap = offer(Retailer::AmazonDe, "cheap", 10000);
-        cheap.stock = Availability::Unavailable;
-        let mut unpriced = offer(Retailer::AmazonDe, "unpriced", 0);
-        unpriced.price = None;
-        let mut delivered = offer(Retailer::MemoryC, "delivery", 11000);
-        delivered.shipping = Some(0);
-        let mut state = State::default();
-        state[0].offers = vec![
-            offer(Retailer::AmazonDe, "expensive", 12000),
-            unpriced,
-            offer(Retailer::AmazonUk, "pounds", 9000),
-            delivered,
-            cheap,
-        ];
-        write(&path, dir.path(), &state).unwrap();
-
-        let mut loaded = load(&path).unwrap();
-        let ids = |snapshot: &Snapshot| {
-            snapshot
-                .offers_for(None, None)
-                .map(|offer| offer.id.clone())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            ids(&loaded[0]),
-            ["cheap", "delivery", "expensive", "pounds", "unpriced"]
-        );
-        update(
-            &path,
-            Category::Ram,
-            Retailer::MemoryC,
-            vec![offer(Retailer::MemoryC, "reduced", 8000)],
-            true,
-            &mut loaded,
-        )
-        .unwrap();
-        assert_eq!(
-            ids(&loaded[0]),
-            ["reduced", "cheap", "expensive", "pounds", "unpriced"]
-        );
-        let rate =
-            crate::fx::parse(r#"<Cube time="2026-12-09"><Cube currency="GBP" rate="0.8"/></Cube>"#)
-                .unwrap();
-        loaded[0].sort_offers(Some(&rate));
-        assert_eq!(
-            ids(&loaded[0]),
-            ["reduced", "cheap", "pounds", "expensive", "unpriced"]
-        );
-        assert_eq!(loaded[0].offers[2].price, Some(9000));
     }
 
     #[test]
@@ -303,12 +236,7 @@ mod tests {
         assert_eq!(offer.delivered(), Some(10995));
         assert_eq!(loaded[0].history[&offer.history_key()].low, 10995);
         assert_eq!(loaded[0].checked[&Retailer::Paradigit], 10);
-        assert_eq!(
-            loaded[0]
-                .offers_for(Some(Retailer::Paradigit), Some(32))
-                .count(),
-            1
-        );
-        assert_eq!(loaded[0].offers_for(None, Some(16)).count(), 0);
+        assert_eq!(offer.ram_gb, Some(32));
+        assert_eq!(loaded[0].offers_from(Retailer::Paradigit).count(), 1);
     }
 }

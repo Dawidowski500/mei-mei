@@ -9,7 +9,6 @@ const SCALE: u128 = 1_000_000;
 
 #[derive(Debug)]
 pub struct Rate {
-    pub date: String,
     pounds_per_euro: u64,
 }
 
@@ -61,7 +60,7 @@ pub(super) fn parse(xml: &str) -> Result<Rate> {
         LazyLock::new(|| Regex::new(r#"<Cube\b[^>]*\bcurrency\s*=\s*["']GBP["'][^>]*>"#).unwrap());
     static RATE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"\brate\s*=\s*["'](\d{1,2})\.(\d{1,6})["']"#).unwrap());
-    let date = DATE.captures(xml).context("ECB rate date missing")?[1].to_owned();
+    ensure!(DATE.is_match(xml), "ECB rate date missing");
     let gbp = GBP.find(xml).context("ECB GBP rate missing")?;
     let value = RATE
         .captures(gbp.as_str())
@@ -70,10 +69,7 @@ pub(super) fn parse(xml: &str) -> Result<Rate> {
     let pounds_per_euro = value[1].parse::<u64>()? * SCALE as u64
         + fraction.parse::<u64>()? * 10_u64.pow(6 - fraction.len() as u32);
     ensure!(pounds_per_euro > 0, "ECB GBP rate must be positive");
-    Ok(Rate {
-        date,
-        pounds_per_euro,
-    })
+    Ok(Rate { pounds_per_euro })
 }
 
 #[cfg(test)]
@@ -84,7 +80,6 @@ mod tests {
     fn converts_ecb_quote_in_the_correct_direction_and_rounds() {
         let xml = r#"<Cube><Cube time='2026-12-09'><Cube currency='USD' rate='1.125'/><Cube currency='GBP' rate='0.8'/></Cube></Cube>"#;
         let rate = parse(xml).unwrap();
-        assert_eq!(rate.date, "2026-12-09");
         assert_eq!(rate.to_eur(10000), Some(12500));
         assert_eq!(rate.to_eur(9999), Some(12499));
         assert_eq!(rate.to_eur(2), Some(3));

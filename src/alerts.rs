@@ -149,8 +149,7 @@ struct BestListings<'a> {
 impl<'a> BestListings<'a> {
     fn new(thresholds: &Thresholds) -> Self {
         let ram_watches = RAM_CAPACITIES
-            .iter()
-            .filter_map(|(capacity, _)| *capacity)
+            .into_iter()
             .chain(
                 thresholds
                     .ram_under_eur
@@ -194,7 +193,7 @@ impl<'a> BestListings<'a> {
             let Some(&cached_at) = snapshot.checked.get(&retailer) else {
                 continue;
             };
-            for offer in snapshot.offers_for(Some(retailer), None) {
+            for offer in snapshot.offers_from(retailer) {
                 let Some(capacity) = self.capacity(category, offer) else {
                     continue;
                 };

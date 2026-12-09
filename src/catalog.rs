@@ -4,8 +4,6 @@ use anyhow::{Context, Result, ensure};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::fx::Rate;
-
 mod amazon;
 mod retailers;
 
@@ -218,17 +216,6 @@ pub enum Availability {
     Unknown,
 }
 
-impl Availability {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::InStock => "In stock",
-            Self::Incoming => "Expected",
-            Self::Unavailable => "Unavailable",
-            Self::Unknown => "Check store",
-        }
-    }
-}
-
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Offer {
     pub id: String,
@@ -281,20 +268,6 @@ impl Offer {
         } else {
             self.price
         }
-    }
-
-    pub fn sort_key(&self, rate: Option<&Rate>) -> (bool, bool, u64, Availability, Retailer) {
-        let euros = match self.retailer.currency() {
-            '£' => self.price.and_then(|pence| rate?.to_eur(pence)),
-            _ => self.price,
-        };
-        (
-            self.price.is_none(),
-            euros.is_none(),
-            euros.or(self.price).unwrap_or(u64::MAX),
-            self.availability(),
-            self.retailer,
-        )
     }
 }
 
