@@ -10,8 +10,7 @@
     "ram_under_eur": {
       "16": 150,
       "32": 300
-    },
-    "ps5_pro_under_eur": 750
+    }
   },
   "deals": [
     {
@@ -40,37 +39,5 @@
   "amazon_uk_rate_missing": false,
   "comparison_watches": [
     "RX 9070 XT"
-  ],
-  "ps5_pro": [
-    {
-      "retailer": "Smyths",
-      "title": "Sony PlayStation 5 Pro Console",
-      "url": "https://www.smythstoys.com/ps5-pro",
-      "cents": 74999,
-      "stock": "InStock",
-      "check_failed": false,
-      "cached_at": null,
-      "error": null
-    },
-    {
-      "retailer": "DID Electrical",
-      "title": "Sony PlayStation 5 Pro Console",
-      "url": "https://www.did.ie/ps5-pro",
-      "cents": 79999,
-      "stock": "Unavailable",
-      "check_failed": true,
-      "cached_at": 1796799000,
-      "error": "requesting the PS5 Pro listing: http status: 403"
-    },
-    {
-      "retailer": "Very",
-      "title": null,
-      "url": null,
-      "cents": null,
-      "stock": "Unknown",
-      "check_failed": true,
-      "cached_at": null,
-      "error": "requesting the PS5 Pro listing: http status: 403"
-    }
   ]
 }

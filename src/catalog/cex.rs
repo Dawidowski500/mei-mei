@@ -8,25 +8,22 @@ pub(super) const SEARCH_URL: &str = "https://search.webuy.io/1/indexes/*/queries
 const DESKTOP_DDR5_ID: u16 = 1086;
 const DESKTOP_DDR5_NAME: &str = "Memory - Desktop DDR5";
 
-pub(super) fn search_body(category: Category, page: u8) -> Option<String> {
+pub(super) fn search_body(category: Category, page: u8) -> String {
     let (index, query) = match category {
         Category::Ram => (
             "prod_cex_ie_price_asc",
             format!("query=&filters=categoryId%3D{DESKTOP_DDR5_ID}"),
         ),
         Category::Gpu => ("prod_cex_ie", "query=9070xt".to_owned()),
-        Category::Ps5Pro => return None,
     };
     let page = page - 1;
-    Some(
-        json!({
-            "requests": [{
-                "indexName": index,
-                "params": format!("{query}&hitsPerPage=50&page={page}"),
-            }],
-        })
-        .to_string(),
-    )
+    json!({
+        "requests": [{
+            "indexName": index,
+            "params": format!("{query}&hitsPerPage=50&page={page}"),
+        }],
+    })
+    .to_string()
 }
 
 #[derive(Deserialize)]
@@ -167,8 +164,7 @@ mod tests {
              "categoryName":"Memory - Desktop DDR5","sellPrice":100,"stores":["Dublin"],"ecomQuantity":0}
         ]}]}"#;
         assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&search_body(Category::Ram, 1).unwrap())
-                .unwrap(),
+            serde_json::from_str::<serde_json::Value>(&search_body(Category::Ram, 1)).unwrap(),
             json!({"requests":[{
                 "indexName":"prod_cex_ie_price_asc",
                 "params":"query=&filters=categoryId%3D1086&hitsPerPage=50&page=0",
@@ -204,8 +200,7 @@ mod tests {
         assert_eq!(offers[0].delivered(), Some(75_000));
         assert_eq!(offers[1].id, "XTSPACED");
         assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&search_body(Category::Gpu, 2).unwrap())
-                .unwrap(),
+            serde_json::from_str::<serde_json::Value>(&search_body(Category::Gpu, 2)).unwrap(),
             json!({"requests":[{
                 "indexName":"prod_cex_ie",
                 "params":"query=9070xt&hitsPerPage=50&page=1",

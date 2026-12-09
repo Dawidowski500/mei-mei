@@ -24,6 +24,8 @@ use crate::{
 struct Thresholds {
     gpu_under_eur: Option<u64>,
     ram_under_eur: BTreeMap<u16, u64>,
+    /// Accepted and ignored so a config written for the unmerged PS5 Pro branch still loads.
+    #[serde(skip_serializing)]
     ps5_pro_under_eur: Option<u64>,
 }
 
@@ -32,7 +34,7 @@ impl Default for Thresholds {
         Self {
             gpu_under_eur: Some(850),
             ram_under_eur: BTreeMap::from([(16, 150), (32, 300), (64, 600)]),
-            ps5_pro_under_eur: Some(750),
+            ps5_pro_under_eur: None,
         }
     }
 }
@@ -52,7 +54,6 @@ impl Thresholds {
             config
                 .gpu_under_eur
                 .iter()
-                .chain(config.ps5_pro_under_eur.iter())
                 .chain(config.ram_under_eur.values())
                 .all(|eur| *eur <= u64::MAX / 100),
             "alert thresholds must fit in euro cents"
@@ -64,7 +65,6 @@ impl Thresholds {
         let euros = match category {
             Category::Gpu => self.gpu_under_eur?,
             Category::Ram => *self.ram_under_eur.get(&offer.ram_gb?)?,
-            Category::Ps5Pro => self.ps5_pro_under_eur?,
         };
         euros.checked_mul(100).filter(|cents| *cents > 0)
     }
@@ -114,81 +114,6 @@ struct ScanReport<'a> {
     amazon_failed: Vec<String>,
     amazon_uk_rate_missing: bool,
     comparison_watches: Vec<String>,
-    ps5_pro: Vec<ConsoleListing<'a>>,
-}
-
-#[derive(Serialize)]
-struct ConsoleListing<'a> {
-    retailer: &'static str,
-    title: Option<&'a str>,
-    url: Option<&'a str>,
-    cents: Option<u64>,
-    stock: Availability,
-    check_failed: bool,
-    /// Why the last check failed or was partial, shortened for Discord.
-    error: Option<String>,
-    cached_at: Option<u64>,
-}
-
-/// One line of the reason a check failed, short enough for an embed field.
-fn short_error(text: &str) -> String {
-    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut short: String = line.chars().take(200).collect();
-    if line.chars().count() > 200 {
-        short.push('…');
-    }
-    short
-}
-
-fn console_listings<'a>(
-    catalogs: &'a [(Category, Retailer, crate::catalog::Catalog)],
-    saved: &'a state::Snapshot,
-    errors: &[(Retailer, String)],
-) -> Vec<ConsoleListing<'a>> {
-    let mut listings: Vec<_> = Retailer::PS5_PRO
-        .iter()
-        .map(|&retailer| {
-            let fresh = catalogs
-                .iter()
-                .find(|(category, store, _)| *category == Category::Ps5Pro && *store == retailer);
-            let select = |offer: &&Offer| (offer.stock, offer.price.unwrap_or(u64::MAX));
-            let fresh_offer =
-                fresh.and_then(|(_, _, catalog)| catalog.offers.iter().min_by_key(select));
-            let cached = fresh
-                .is_none()
-                .then(|| saved.offers_from(retailer).min_by_key(select))
-                .flatten();
-            let offer = fresh_offer.or(cached);
-            ConsoleListing {
-                retailer: retailer.label(),
-                title: offer.map(|offer| offer.title.as_str()),
-                url: offer.map(|offer| offer.url.as_str()),
-                cents: offer.and_then(|offer| offer.price),
-                stock: offer.map_or(Availability::Unknown, |offer| offer.stock),
-                check_failed: fresh.is_none()
-                    || fresh.is_some_and(|(_, _, catalog)| catalog.warning.is_some()),
-                error: errors
-                    .iter()
-                    .find(|(store, _)| *store == retailer)
-                    .map(|(_, error)| short_error(error))
-                    .or_else(|| {
-                        fresh
-                            .and_then(|(_, _, catalog)| catalog.warning.as_deref())
-                            .map(short_error)
-                    }),
-                cached_at: cached.and_then(|_| saved.checked.get(&retailer).copied()),
-            }
-        })
-        .collect();
-    listings.sort_by_key(|listing| {
-        (
-            listing.cached_at.is_some(),
-            listing.stock,
-            listing.cents.unwrap_or(u64::MAX),
-            listing.retailer,
-        )
-    });
-    listings
 }
 
 fn observe(offer: &Offer, rate: Option<&fx::Rate>) -> Observation {
@@ -257,7 +182,6 @@ impl<'a> BestListings<'a> {
                 .ram_gb
                 .filter(|capacity| self.ram_watches.contains(capacity))
                 .map(Some),
-            Category::Ps5Pro => None,
         }
     }
 
@@ -344,9 +268,7 @@ fn consider_listing<'a>(
     rate: Option<&fx::Rate>,
 ) -> Observation {
     let observation = observe(offer, rate);
-    if let Observation::Priced { cents, delivered } = observation
-        && category != Category::Ps5Pro
-    {
+    if let Observation::Priced { cents, delivered } = observation {
         let Some(capacity) = best.capacity(category, offer) else {
             return Observation::AboveOrUnavailable;
         };
@@ -405,7 +327,6 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
     let mut catalogs = Vec::new();
     let mut failed = 0;
     let mut amazon_failed = Vec::new();
-    let mut console_errors = Vec::new();
     for refresh in receiver {
         match refresh {
             Refresh::Catalog(category, retailer, Ok(catalog)) => {
@@ -416,9 +337,7 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
             }
             Refresh::Catalog(category, retailer, Err(error)) => {
                 failed += 1;
-                if category == Category::Ps5Pro {
-                    console_errors.push((retailer, format!("{error:#}")));
-                } else if retailer.is_amazon() {
+                if retailer.is_amazon() {
                     amazon_failed.push((category, retailer));
                 }
                 eprintln!("{} {}: {error:#}", retailer.label(), category.label());
@@ -499,11 +418,6 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
                     })
             }),
         comparison_watches: best.watch_labels(),
-        ps5_pro: console_listings(
-            &catalogs,
-            &prices[Category::Ps5Pro.index()],
-            &console_errors,
-        ),
     };
     let report_path = price_path.with_file_name(format!("discord-{}.scan.json", bot.channel_id()));
     if let Err(error) = save_json(&report_path, &report) {
@@ -804,87 +718,19 @@ mod tests {
         );
     }
     #[test]
-    fn ps5_pro_target_is_configurable_and_can_be_disabled() {
-        let console = offer(Retailer::Smyths, 74_999);
-        let limits = Thresholds::default();
-        assert_eq!(limits.target(Category::Ps5Pro, &console), Some(75_000));
-        assert_eq!(
-            observe(&console, None).under(75_000),
-            Observation::Priced {
-                cents: 74_999,
-                delivered: false
-            }
-        );
-        let custom: Thresholds = serde_json::from_str(r#"{"ps5_pro_under_eur": 700}"#).unwrap();
-        assert_eq!(custom.target(Category::Ps5Pro, &console), Some(70_000));
-        assert_eq!(custom.target(Category::Gpu, &console), Some(85_000));
-        let off: Thresholds = serde_json::from_str(r#"{"ps5_pro_under_eur": null}"#).unwrap();
-        assert_eq!(off.target(Category::Ps5Pro, &console), None);
-        // Config files written before the PS5 Pro section keep their RAM and GPU targets.
-        let old: Thresholds =
-            serde_json::from_str(r#"{"gpu_under_eur": 800, "ram_under_eur": {"16": 100}}"#)
-                .unwrap();
-        assert_eq!(old.target(Category::Gpu, &console), Some(80_000));
-        assert_eq!(old.target(Category::Ps5Pro, &console), Some(75_000));
+    fn config_with_a_ps5_pro_target_still_loads_and_is_not_reported() {
+        let config: Thresholds =
+            serde_json::from_str(r#"{"gpu_under_eur": 800, "ps5_pro_under_eur": 750}"#).unwrap();
+        assert_eq!(config.gpu_under_eur, Some(800));
+        assert!(!serde_json::to_string(&config).unwrap().contains("ps5"));
     }
 
-    #[test]
-    fn ps5_pro_listings_do_not_enter_gpu_or_ram_comparisons() {
-        let thresholds = Thresholds::default();
-        let mut best = BestListings::new(&thresholds);
-        let console = offer(Retailer::Currys, 70_000);
-        let seen = consider_listing(&mut best, Category::Ps5Pro, &console, Some(75_000), None);
-        assert_eq!(
-            seen,
-            Observation::Priced {
-                cents: 70_000,
-                delivered: false
-            }
-        );
-        assert!(best.all.is_empty() && best.amazon.is_empty());
-    }
-
-    #[test]
-    fn console_panel_lists_every_irish_retailer_with_cached_rows_marked() {
-        let mut saved = state::Snapshot::default();
-        let mut cached = offer(Retailer::Did, 80_000);
-        cached.title = "Sony PlayStation 5 Pro Console".into();
-        saved.checked.insert(Retailer::Did, 42);
-        saved.offers.push(cached);
-        let fresh = crate::catalog::Catalog {
-            offers: vec![offer(Retailer::Smyths, 79_900)],
-            warning: None,
-        };
-        let catalogs = vec![(Category::Ps5Pro, Retailer::Smyths, fresh)];
-        let errors = vec![(
-            Retailer::Currys,
-            "requesting the PS5 Pro listing: http status: 403".to_owned(),
-        )];
-        let listings = console_listings(&catalogs, &saved, &errors);
-        assert_eq!(listings.len(), 6);
-        assert_eq!(listings[0].retailer, "Smyths");
-        assert_eq!(listings[0].cents, Some(79_900));
-        assert!(!listings[0].check_failed && listings[0].cached_at.is_none());
-        let did = listings
-            .iter()
-            .find(|l| l.retailer == "DID Electrical")
-            .unwrap();
-        assert!(did.check_failed);
-        assert_eq!((did.cents, did.cached_at), (Some(80_000), Some(42)));
-        let currys = listings.iter().find(|l| l.retailer == "Currys").unwrap();
-        assert!(currys.check_failed && currys.url.is_none());
-        assert_eq!(
-            currys.error.as_deref(),
-            Some("requesting the PS5 Pro listing: http status: 403")
-        );
-        assert!(listings[0].error.is_none());
-    }
     #[test]
     fn scan_report_matches_the_shape_the_discord_launcher_reads() {
         let thresholds = Thresholds {
             gpu_under_eur: Some(850),
             ram_under_eur: BTreeMap::from([(16, 150), (32, 300)]),
-            ps5_pro_under_eur: Some(750),
+            ps5_pro_under_eur: None,
         };
         let deal = Deal {
             watch: "RX 9070 XT".into(),
@@ -896,18 +742,6 @@ mod tests {
             estimated: false,
             cached_at: None,
         };
-        let console =
-            |retailer, url: Option<&'static str>, cents, stock, failed, cached_at| ConsoleListing {
-                retailer,
-                title: url.map(|_| "Sony PlayStation 5 Pro Console"),
-                url,
-                cents,
-                stock,
-                check_failed: failed,
-                error: failed
-                    .then(|| "requesting the PS5 Pro listing: http status: 403".to_owned()),
-                cached_at,
-            };
         let report = ScanReport {
             checked_at: 1_796_800_000,
             complete: 14,
@@ -922,35 +756,9 @@ mod tests {
             amazon_failed: vec![],
             amazon_uk_rate_missing: false,
             comparison_watches: vec!["RX 9070 XT".into()],
-            ps5_pro: vec![
-                console(
-                    "Smyths",
-                    Some("https://www.smythstoys.com/ps5-pro"),
-                    Some(74_999),
-                    Availability::InStock,
-                    false,
-                    None,
-                ),
-                console(
-                    "DID Electrical",
-                    Some("https://www.did.ie/ps5-pro"),
-                    Some(79_999),
-                    Availability::Unavailable,
-                    true,
-                    Some(1_796_799_000),
-                ),
-                console("Very", None, None, Availability::Unknown, true, None),
-            ],
         };
         let expected: serde_json::Value =
             serde_json::from_str(include_str!("../tests/fixtures/scan_report.json")).unwrap();
         assert_eq!(serde_json::to_value(&report).unwrap(), expected);
-    }
-    #[test]
-    fn long_errors_are_shortened_to_one_line() {
-        assert_eq!(short_error("a\n  b\tc"), "a b c");
-        let long = short_error(&"x".repeat(500));
-        assert_eq!(long.chars().count(), 201);
-        assert!(long.ends_with('…'));
     }
 }
