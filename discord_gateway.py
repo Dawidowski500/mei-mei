@@ -155,6 +155,8 @@ def console_line(listing):
         line += f" · cached <t:{listing['cached_at']}:R>"
     elif listing.get("check_failed"):
         line += " · last check failed" if listing["url"] else " · check failed, no saved listing"
+    if listing.get("error"):
+        line += f"\n⚠️ {listing['error']}"
     return line
 
 
