@@ -23,6 +23,7 @@ use crate::{
 #[serde(default, deny_unknown_fields)]
 struct Thresholds {
     gpu_under_eur: Option<u64>,
+    ps5_pro_under_eur: Option<u64>,
     ram_under_eur: BTreeMap<u16, u64>,
 }
 
@@ -30,6 +31,7 @@ impl Default for Thresholds {
     fn default() -> Self {
         Self {
             gpu_under_eur: Some(850),
+            ps5_pro_under_eur: Some(900),
             ram_under_eur: BTreeMap::from([(16, 150), (32, 300), (64, 600)]),
         }
     }
@@ -50,6 +52,7 @@ impl Thresholds {
             config
                 .gpu_under_eur
                 .iter()
+                .chain(config.ps5_pro_under_eur.iter())
                 .chain(config.ram_under_eur.values())
                 .all(|eur| *eur <= u64::MAX / 100),
             "alert thresholds must fit in euro cents"
@@ -60,6 +63,7 @@ impl Thresholds {
     fn target(&self, category: Category, offer: &Offer) -> Option<u64> {
         let euros = match category {
             Category::Gpu => self.gpu_under_eur?,
+            Category::Ps5Pro => self.ps5_pro_under_eur?,
             Category::Ram => *self.ram_under_eur.get(&offer.ram_gb?)?,
         };
         euros.checked_mul(100).filter(|cents| *cents > 0)
@@ -166,14 +170,28 @@ impl<'a> BestListings<'a> {
 
     fn watch_labels(&self) -> Vec<String> {
         std::iter::once(None)
-            .chain(self.ram_watches.iter().copied().map(Some))
+            .chain(std::iter::once(Some(0)))
+            .chain(
+                self.ram_watches
+                    .iter()
+                    .copied()
+                    .filter(|capacity| *capacity != 0)
+                    .map(Some),
+            )
             .map(watch_label)
             .collect()
     }
 
     fn capacity(&self, category: Category, offer: &Offer) -> Option<Option<u16>> {
+        if match category {
+            Category::Ram => offer.ram_gb.is_none(),
+            Category::Gpu | Category::Ps5Pro => !category.matches(&offer.title, ""),
+        } {
+            return None;
+        }
         match category {
             Category::Gpu => Some(None),
+            Category::Ps5Pro => Some(Some(0)),
             Category::Ram => offer
                 .ram_gb
                 .filter(|capacity| self.ram_watches.contains(capacity))
@@ -219,6 +237,7 @@ impl<'a> BestListings<'a> {
 
 fn watch_label(capacity: Option<u16>) -> String {
     match capacity {
+        Some(0) => Category::Ps5Pro.label().into(),
         Some(capacity) => format!("{capacity} GB DDR5"),
         None => Category::Gpu.label().into(),
     }
@@ -356,11 +375,49 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
     for (category, _, catalog) in &catalogs {
         for offer in &catalog.offers {
             let key = format!("{}:{}", category.label(), offer.history_key());
+            let target = thresholds.target(*category, offer);
+            if *category == Category::Ps5Pro {
+                let stock_key = format!("stock:{key}");
+                let stock_observation = observe(offer, rate.as_ref());
+                let stock_alert_is_a_deal = target.is_some_and(|limit| {
+                    matches!(
+                        &stock_observation,
+                        Observation::Priced { cents, .. } if *cents < limit
+                    )
+                });
+                match record(
+                    &mut active,
+                    stock_key,
+                    stock_observation,
+                    |cents, delivered| {
+                        if notification_error.is_some() {
+                            anyhow::bail!("Discord delivery paused until the next check");
+                        }
+                        if stock_alert_is_a_deal {
+                            bot.notify(offer, cents, delivered)
+                        } else {
+                            bot.notify_stock(offer, cents)
+                        }
+                    },
+                ) {
+                    Ok(Some(notified)) => {
+                        if notified && stock_alert_is_a_deal {
+                            active.insert(key.clone());
+                        }
+                        save_json(&alert_path, &active)?;
+                        sent += usize::from(notified);
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        notification_error.get_or_insert(error);
+                    }
+                }
+            }
             let observation = consider_listing(
                 &mut best,
                 *category,
                 offer,
-                thresholds.target(*category, offer),
+                target,
                 rate.as_ref(),
             );
             match record(&mut active, key, observation, |cents, delivered| {
@@ -610,6 +667,7 @@ mod tests {
             best.watch_labels(),
             [
                 "RX 9070 XT",
+                "PS5 Pro",
                 "8 GB DDR5",
                 "16 GB DDR5",
                 "32 GB DDR5",

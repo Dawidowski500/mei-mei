@@ -13,7 +13,7 @@ use clap::Parser;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Post Irish DDR5 and RX 9070 XT price alerts to Discord"
+    about = "Post Irish DDR5, RX 9070 XT, and PS5 Pro price alerts to Discord"
 )]
 struct Args {
     /// Minutes between refreshes
@@ -52,6 +52,9 @@ fn start_refresh(sender: &Sender<Refresh>, pages: u8) {
         let sender = sender.clone();
         thread::spawn(move || {
             for category in Category::ALL {
+                if !retailer.supports(category) {
+                    continue;
+                }
                 let result = fetch(retailer, category, pages);
                 if sender
                     .send(Refresh::Catalog(category, retailer, result))

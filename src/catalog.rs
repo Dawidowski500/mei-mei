@@ -5,7 +5,6 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 mod amazon;
-mod cex;
 mod retailers;
 
 const PARADIGIT_DELIVERY: u64 = 995;
@@ -22,11 +21,12 @@ pub enum Retailer {
     Elara,
     Overclockers,
     Scan,
-    CexIe,
+    Currys,
+    Smyths,
 }
 
 impl Retailer {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Paradigit,
         Self::MemoryC,
         Self::Caseking,
@@ -36,7 +36,8 @@ impl Retailer {
         Self::Elara,
         Self::Overclockers,
         Self::Scan,
-        Self::CexIe,
+        Self::Currys,
+        Self::Smyths,
     ];
 
     pub fn label(self) -> &'static str {
@@ -50,7 +51,8 @@ impl Retailer {
             Self::Elara => "Elara",
             Self::Overclockers => "Overclockers",
             Self::Scan => "Scan UK",
-            Self::CexIe => "CeX IE (used)",
+            Self::Currys => "Currys Ireland",
+            Self::Smyths => "Smyths Toys Ireland",
         }
     }
 
@@ -65,7 +67,8 @@ impl Retailer {
             Self::Elara => "https://www.elara.ie",
             Self::Overclockers => "https://www.overclockers.co.uk",
             Self::Scan => "https://www.scan.co.uk",
-            Self::CexIe => "https://ie.webuy.com",
+            Self::Currys => "https://www.currys.ie",
+            Self::Smyths => "https://www.smythstoys.com",
         }
     }
 
@@ -78,11 +81,21 @@ impl Retailer {
 
     pub fn url(self, category: Category, page: u8) -> String {
         let path = match self {
-            Self::Paradigit => format!("/components/{}/page/{page}", category.path()),
+            Self::Currys if category == Category::Ps5Pro => "/gaming/consoles/consoles/ps5-pro".to_owned(),
+            Self::Smyths if category == Category::Ps5Pro => "/ie/en-ie/gaming-and-tech/playstation-5/playstation-5-consoles/playstation-5-pro-consoles/c/playstation-5-pro-consoles".to_owned(),
+            Self::Currys | Self::Smyths => unreachable!("retailer only supports PS5 Pro"),
+            Self::Paradigit => match category {
+                Category::Ps5Pro => format!("/search?q=PlayStation+5+Pro&page={page}"),
+                _ => format!("/components/{}/page/{page}", category.path()),
+            },
             Self::MemoryC => {
+                if category == Category::Ps5Pro {
+                    return format!("{}/search?q=PlayStation+5+Pro&page={page}", self.base());
+                }
                 let category = match category {
                     Category::Ram => "/computer-memory/ddr5/c-251",
                     Category::Gpu => "/computer-components/gpu-graphics-cards/c-158",
+                    Category::Ps5Pro => unreachable!(),
                 };
                 if page == 1 {
                     format!("{category}?fc=IE")
@@ -91,9 +104,13 @@ impl Retailer {
                 }
             }
             Self::Caseking => {
+                if category == Category::Ps5Pro {
+                    return format!("{}/en/gaming/consoles?page={page}", self.base());
+                }
                 let category = match category {
                     Category::Ram => "memory/ddr5",
                     Category::Gpu => "graphics-cards/amd/rx-9000/radeon-rx-9070-xt",
+                    Category::Ps5Pro => unreachable!(),
                 };
                 format!("/en/pc-components/{category}?page={page}")
             }
@@ -111,12 +128,15 @@ impl Retailer {
                     (Self::Overclockers, Category::Gpu) => {
                         "/pc-components/graphics-cards/amd-graphics-cards/amd-radeon-rx-9070-xt-graphics-cards"
                     }
+                    (Self::Elara, Category::Ps5Pro) => "/search.aspx?search=PlayStation+5+Pro",
+                    (Self::Overclockers, Category::Ps5Pro) => "/search/?query=PlayStation+5+Pro",
                     _ => unreachable!(),
                 };
                 if page == 1 {
                     catalog.to_owned()
                 } else {
-                    format!("{catalog}?page={page}")
+                    let separator = if catalog.contains('?') { '&' } else { '?' };
+                    format!("{catalog}{separator}page={page}")
                 }
             }
             Self::Scan => match category {
@@ -126,16 +146,22 @@ impl Retailer {
                 Category::Gpu => {
                     "/shop/computer-hardware/gpu-amd-gaming/amd-radeon-rx-9070-xt-graphics-cards"
                 }
+                Category::Ps5Pro => "/shop/gaming/gaming-consoles/playstation-ps5-consoles",
             }
             .to_owned(),
             Self::AmazonIe | Self::AmazonDe | Self::AmazonUk => {
                 let query = match category {
                     Category::Ram => "DDR5+RAM",
                     Category::Gpu => "Radeon+RX+9070+XT",
+                    Category::Ps5Pro => "PlayStation+5+Pro",
                 };
-                format!("/s?k={query}&i=computers")
+                let department = if category == Category::Ps5Pro {
+                    "videogames"
+                } else {
+                    "computers"
+                };
+                format!("/s?k={query}&i={department}")
             }
-            Self::CexIe => return cex::SEARCH_URL.to_owned(),
         };
         format!("{}{path}", self.base())
     }
@@ -143,25 +169,38 @@ impl Retailer {
     pub fn is_amazon(self) -> bool {
         matches!(self, Self::AmazonIe | Self::AmazonDe | Self::AmazonUk)
     }
+
+    pub fn supports(self, category: Category) -> bool {
+        match self {
+            Self::Currys | Self::Smyths => category == Category::Ps5Pro,
+            Self::MemoryC => category != Category::Ps5Pro,
+            _ => true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Category {
     Ram,
     Gpu,
+    Ps5Pro,
 }
 
 impl Category {
-    pub const ALL: [Self; 2] = [Self::Ram, Self::Gpu];
+    pub const ALL: [Self; 3] = [Self::Ram, Self::Gpu, Self::Ps5Pro];
 
     pub fn index(self) -> usize {
-        self as usize
+        match self {
+            Self::Ram => 0,
+            Self::Gpu | Self::Ps5Pro => 1,
+        }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Ram => "DDR5 RAM",
             Self::Gpu => "RX 9070 XT",
+            Self::Ps5Pro => "PS5 Pro",
         }
     }
 
@@ -169,20 +208,28 @@ impl Category {
         match self {
             Self::Ram => "ram",
             Self::Gpu => "graphics-cards",
+            Self::Ps5Pro => "gaming-consoles",
         }
     }
 
-    fn matches(self, title: &str, description: &str) -> bool {
+    pub(crate) fn matches(self, title: &str, description: &str) -> bool {
         static DDR5: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bddr\s*5\b").unwrap());
         static GPU: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?i)\b(?:rx[\s-]*)?9070[\s-]*xt\b").unwrap());
+        static PS5_PRO: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?i)\b(?:playstation\s*5|ps5)\s*pro\b").unwrap()
+        });
+        static PS5_ACCESSORY: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?i)\b(?:controller|headset|charging|charger|stand|skin|cover|remote|disc drive|faceplate|replacement)\b").unwrap()
+        });
         match self {
-            Self::Ram => {
-                (DDR5.is_match(title) || DDR5.is_match(description))
-                    && !is_laptop_ram(title)
-                    && !is_laptop_ram(description)
-            }
+            Self::Ram => DDR5.is_match(title) || DDR5.is_match(description),
             Self::Gpu => GPU.is_match(title),
+            Self::Ps5Pro => {
+                PS5_PRO.is_match(title)
+                    && (!PS5_ACCESSORY.is_match(title)
+                        || title.to_ascii_lowercase().contains("console"))
+            }
         }
     }
 
@@ -215,16 +262,6 @@ impl Category {
         }
         None
     }
-}
-
-pub(crate) fn is_laptop_ram(text: &str) -> bool {
-    static LAPTOP: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r"(?i)\b(?:so[\s\p{Pd}]*dimm|laptop|notebook(?:speicher)?|262[\s\p{Pd}]*pins?)\b",
-        )
-        .unwrap()
-    });
-    LAPTOP.is_match(text)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -274,6 +311,13 @@ impl Offer {
     }
 
     pub fn history_key(&self) -> String {
+        if Category::Ps5Pro.matches(&self.title, "") {
+            return if self.retailer == Retailer::Paradigit {
+                format!("ps5-pro:{}", self.id)
+            } else {
+                format!("ps5-pro:{}:{}", self.retailer.label(), self.id)
+            };
+        }
         if self.retailer == Retailer::Paradigit {
             self.id.clone()
         } else {
@@ -304,7 +348,9 @@ pub fn fetch(retailer: Retailer, category: Category, pages: u8) -> Result<Catalo
         .into();
     let mut offers = BTreeMap::new();
     let mut warning = None;
-    let pages = if retailer.is_amazon() || retailer == Retailer::Scan {
+    let pages = if retailer.is_amazon()
+        || matches!(retailer, Retailer::Scan | Retailer::Currys | Retailer::Smyths)
+    {
         1
     } else {
         pages
@@ -312,44 +358,30 @@ pub fn fetch(retailer: Retailer, category: Category, pages: u8) -> Result<Catalo
     for page in 1..=pages {
         let url = retailer.url(category, page);
         let batch = (|| {
-            let response = if retailer == Retailer::CexIe {
-                agent
-                    .post(&url)
-                    .header("Content-Type", "application/json")
-                    .send(cex::search_body(category, page))
-            } else {
-                agent.get(&url).call()
-            };
-            let mut response = match response {
-                Err(ureq::Error::StatusCode(404)) if page > 1 && retailer != Retailer::CexIe => {
-                    return Ok(None);
-                }
+            let mut response = match agent.get(&url).call() {
+                Err(ureq::Error::StatusCode(404)) if page > 1 => return Ok(None),
                 result => result.context("requesting the catalog")?,
             };
-            let body = response
+            let html = response
                 .body_mut()
                 .read_to_string()
                 .context("reading the catalog")?;
-            if retailer == Retailer::CexIe {
-                return cex::parse_page(&body, category, page).map(Some);
-            }
             let offers = match retailer {
-                Retailer::Paradigit => parse_page(&body, category),
+                Retailer::Paradigit => parse_page(&html, category),
                 Retailer::AmazonIe | Retailer::AmazonDe | Retailer::AmazonUk => {
-                    amazon::parse_page(&body, retailer, category)
+                    amazon::parse_page(&html, retailer, category)
                 }
-                _ => retailers::parse_page(&body, retailer, category),
+                _ => retailers::parse_page(&html, retailer, category),
             }?;
-            let last_page = offers.is_empty() && retailer == Retailer::Elara;
-            Ok(Some((offers, last_page)))
+            Ok::<_, anyhow::Error>(Some(offers))
         })();
         match batch.with_context(|| format!("catalog page {page}")) {
-            Ok(Some((batch, last_page))) => {
+            Ok(Some(batch)) => {
+                if batch.is_empty() && retailer == Retailer::Elara {
+                    break;
+                }
                 for offer in batch {
                     offers.entry(offer.id.clone()).or_insert(offer);
-                }
-                if last_page {
-                    break;
                 }
             }
             Ok(None) => break,
