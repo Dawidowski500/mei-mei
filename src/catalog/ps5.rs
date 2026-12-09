@@ -7,6 +7,20 @@ use serde_json::Value;
 use super::Offer;
 use super::{Availability, Catalog, Retailer, money_parts, plain_text, stock_status};
 
+/// Sent on PS5 Pro requests, chosen by the repo owner for their own watcher.
+const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
+
+fn get(agent: &ureq::Agent, url: &str) -> Result<String> {
+    agent
+        .get(url)
+        .header("User-Agent", USER_AGENT)
+        .call()
+        .context("requesting the PS5 Pro listing")?
+        .body_mut()
+        .read_to_string()
+        .context("reading the PS5 Pro listing")
+}
+
 const HARVEY_SEARCH: &str = "/search/suggest.json?q=playstation%205%20pro&resources%5Btype%5D=product&resources%5Boptions%5D%5Bunavailable_products%5D=show";
 
 fn products(retailer: Retailer) -> &'static [(&'static str, &'static str)] {
@@ -33,16 +47,7 @@ fn products(retailer: Retailer) -> &'static [(&'static str, &'static str)] {
 }
 
 pub(super) fn fetch(agent: &ureq::Agent, retailer: Retailer) -> Result<Catalog> {
-    let read = |path: &str| {
-        let url = format!("{}{path}", retailer.base());
-        agent
-            .get(&url)
-            .call()
-            .context("requesting the PS5 Pro listing")?
-            .body_mut()
-            .read_to_string()
-            .context("reading the PS5 Pro listing")
-    };
+    let read = |path: &str| get(agent, &format!("{}{path}", retailer.base()));
     if retailer == Retailer::HarveyNorman {
         return Ok(Catalog {
             offers: parse_harvey_search(&read(HARVEY_SEARCH)?)?,
@@ -542,5 +547,29 @@ mod tests {
         );
         assert!(parse_harvey_search("<html>blocked</html>").is_err());
         assert!(parse_harvey_search("{}").is_err());
+    }
+
+    #[test]
+    fn ps5_requests_send_the_configured_user_agent() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/ps5", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 4096];
+            let read = stream.read(&mut request).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .unwrap();
+            String::from_utf8_lossy(&request[..read]).into_owned()
+        });
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .user_agent("ram-gpu-watch/0.1")
+            .build()
+            .into();
+        assert_eq!(get(&agent, &url).unwrap(), "ok");
+        let request = server.join().unwrap().to_ascii_lowercase();
+        assert!(request.contains(&format!("user-agent: {}", USER_AGENT.to_ascii_lowercase())));
+        assert!(!request.contains("ram-gpu-watch"));
     }
 }

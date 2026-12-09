@@ -39,7 +39,7 @@ Priced Amazon listings count as in stock unless Amazon explicitly marks them una
 
 The PS5 Pro section records the item price, stock status and product link for Smyths, Currys, DID Electrical, Harvey Norman, Very and Amazon Ireland. Prices are item prices, so check delivery at checkout. The watcher excludes accessories (controllers, stands, cases, drives and similar) and standard PS5 consoles. Bundles that name a PS5 Pro console still count.
 
-Smyths, Currys, DID Electrical, Very and Amazon Ireland are read from fixed product pages and Harvey Norman from its product search. Unlike RAM and GPU listings, a priced Amazon PS5 Pro counts as in stock only when the page says so. A store that blocks or fails a check shows its last saved listing marked as cached. Retailers change their pages and may block automated requests, so check **Bot Status** for failed checks.
+Smyths, Currys, DID Electrical, Very and Amazon Ireland are read from fixed product pages and Harvey Norman from its product search. Unlike RAM and GPU listings, a priced Amazon PS5 Pro counts as in stock only when the page says so. A store that blocks or fails a check shows its last saved listing marked as cached. PS5 Pro requests send a browser-style `User-Agent`; RAM and GPU requests are unchanged. Retailers change their pages and often block automated requests regardless, including with that header, so check **Bot Status** for failed checks.
 
 ## Discord price alerts
 
