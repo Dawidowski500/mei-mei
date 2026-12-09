@@ -1,6 +1,6 @@
 use std::{collections::HashSet, sync::LazyLock};
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 use regex::Regex;
 
 use super::{Availability, Category, Offer, Retailer, money_parts, plain_text, stock_status};
@@ -58,7 +58,7 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
         Retailer::Elara => (&*ELARA_PATH, &*ELARA_PRICE),
         Retailer::Overclockers => (&*OVERCLOCKERS_PATH, &*OVERCLOCKERS_PRICE),
         Retailer::Scan => (&*SCAN_PATH, &*SCAN_PRICE),
-        _ => bail!("{} uses a separate parser", retailer.label()),
+        _ => unreachable!("retailer uses a separate parser"),
     };
     let mut seen_elara = HashSet::new();
     let mut titles = ANCHOR

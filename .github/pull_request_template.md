@@ -22,7 +22,7 @@
 
 ## Existing behaviour
 
-- [ ] GPU, RAM and PS5 Pro tracking not touched by this PR still work as before
+- [ ] GPU and RAM tracking not touched by this PR still work as before
 - [ ] Saved price history and `alerts.json` from the previous version still load
 
 ## Testing
