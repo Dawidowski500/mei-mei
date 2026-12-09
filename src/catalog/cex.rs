@@ -1,41 +1,42 @@
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
+use serde_json::json;
 
 use super::{Availability, Category, Offer, Retailer};
 
-const PAGE_SIZE: usize = 50;
+pub(super) const SEARCH_URL: &str = "https://search.webuy.io/1/indexes/*/queries";
+const DESKTOP_DDR5_ID: u16 = 1086;
+const DESKTOP_DDR5_NAME: &str = "Memory - Desktop DDR5";
 
-pub(super) fn search_url(category: Category, page: u8) -> String {
-    let query = match category {
-        Category::Ram => "DDR5",
-        Category::Gpu => "9070%20XT",
+pub(super) fn search_body(category: Category, page: u8) -> String {
+    let (index, query) = match category {
+        Category::Ram => (
+            "prod_cex_ie_price_asc",
+            format!("query=&filters=categoryId%3D{DESKTOP_DDR5_ID}"),
+        ),
+        Category::Gpu => ("prod_cex_ie", "query=9070%20XT".to_owned()),
     };
-    let first = first_record(page);
-    format!(
-        "https://wss2.cex.ie.webuy.io/v3/boxes?q={query}&firstRecord={first}&count={PAGE_SIZE}&sortBy=relevance&sortOrder=desc"
-    )
-}
-
-fn first_record(page: u8) -> usize {
-    1 + usize::from(page.saturating_sub(1)) * PAGE_SIZE
+    let page = page - 1;
+    json!({
+        "requests": [{
+            "indexName": index,
+            "params": format!("{query}&hitsPerPage=50&page={page}"),
+        }],
+    })
+    .to_string()
 }
 
 #[derive(Deserialize)]
 struct Envelope {
-    response: Response,
-}
-
-#[derive(Deserialize)]
-struct Response {
-    ack: String,
-    data: Option<SearchResults>,
+    results: [SearchResults; 1],
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SearchResults {
-    boxes: Option<Vec<Listing>>,
-    total_records: Option<usize>,
+    hits: Vec<Listing>,
+    page: u8,
+    nb_pages: usize,
 }
 
 #[derive(Deserialize)]
@@ -44,34 +45,22 @@ struct Listing {
     box_id: String,
     box_name: String,
     category_name: String,
+    category_id: Option<u16>,
     sell_price: Option<f64>,
-    out_of_stock: Option<u8>,
-    out_of_ecom_stock: Option<u8>,
-    ecom_quantity_on_hand: Option<u32>,
-    web_sell_allowed: Option<u8>,
+    ecom_quantity: Option<i64>,
+    origin: Option<String>,
 }
 
 pub(super) fn parse_page(body: &str, category: Category, page: u8) -> Result<(Vec<Offer>, bool)> {
-    let response: Envelope = serde_json::from_str(body).context("reading CeX search JSON")?;
-    let response = response.response;
+    let Envelope { results: [result] } =
+        serde_json::from_str(body).context("reading CeX search JSON")?;
     ensure!(
-        response.ack == "Success",
-        "CeX search failed: {}",
-        response.ack
+        result.page == page - 1,
+        "CeX returned the wrong search page"
     );
-    let results = response.data.context("missing CeX search data")?;
-    ensure!(
-        results.boxes.is_some() || results.total_records == Some(0),
-        "missing CeX product listings"
-    );
-    let listings = results.boxes.unwrap_or_default();
-    let last_page = listings.is_empty()
-        || results
-            .total_records
-            .map_or(listings.len() < PAGE_SIZE, |total| {
-                first_record(page) - 1 + listings.len() >= total
-            });
-    let offers = listings
+    let last_page = usize::from(page) >= result.nb_pages;
+    let offers = result
+        .hits
         .into_iter()
         .filter_map(|listing| listing.into_offer(category))
         .collect();
@@ -80,13 +69,29 @@ pub(super) fn parse_page(body: &str, category: Category, page: u8) -> Result<(Ve
 
 impl Listing {
     fn into_offer(self, category: Category) -> Option<Offer> {
-        let department = self.category_name.to_ascii_lowercase().replace('-', " ");
-        let matches_department = match category {
-            Category::Ram => department.contains("memory"),
-            Category::Gpu => department.contains("graphics card"),
+        let specs = match category {
+            Category::Ram
+                if self.category_id == Some(DESKTOP_DDR5_ID)
+                    || self.category_name.eq_ignore_ascii_case(DESKTOP_DDR5_NAME) =>
+            {
+                DESKTOP_DDR5_NAME
+            }
+            Category::Gpu
+                if self
+                    .category_name
+                    .to_ascii_lowercase()
+                    .replace('-', " ")
+                    .contains("graphics card") =>
+            {
+                &self.category_name
+            }
+            _ => return None,
         };
-        if !matches_department
-            || !category.matches(&self.box_name, &self.category_name)
+        if self
+            .origin
+            .as_deref()
+            .is_some_and(|origin| !origin.eq_ignore_ascii_case("IE"))
+            || !category.matches(&self.box_name, specs)
             || self.box_id.is_empty()
             || !self
                 .box_id
@@ -101,20 +106,10 @@ impl Listing {
             return None;
         }
         let price = cents as u64;
-        let stock = if self.out_of_stock == Some(1)
-            || self.out_of_ecom_stock == Some(1)
-            || self.ecom_quantity_on_hand == Some(0)
-            || self.web_sell_allowed == Some(0)
-        {
-            Availability::Unavailable
-        } else if self.out_of_ecom_stock == Some(0)
-            || self
-                .ecom_quantity_on_hand
-                .is_some_and(|quantity| quantity > 0)
-        {
-            Availability::InStock
-        } else {
-            Availability::Unknown
+        let stock = match self.ecom_quantity {
+            Some(quantity) if quantity > 0 => Availability::InStock,
+            Some(_) => Availability::Unavailable,
+            None => Availability::Unknown,
         };
         let retailer = Retailer::CexIe;
         Some(Offer {
@@ -136,17 +131,26 @@ mod tests {
 
     #[test]
     fn desktop_ram_uses_retail_price_and_online_stock() {
-        let body = r#"{"response":{"ack":"Success","data":{"totalRecords":4,"boxes":[
+        let body = r#"{"results":[{"page":0,"nbPages":1,"hits":[
             {"boxId":"DESKTOP","boxName":"32 GB PC44800 5600MHz Memory",
-             "categoryName":"Memory - Desktop DDR5","sellPrice":99.95,"cashPrice":40,
-             "outOfEcomStock":0,"ecomQuantityOnHand":2},
+             "categoryName":"Memory - Desktop DDR5","categoryId":1086,"sellPrice":99.95,
+             "cashPriceCalculated":40,"ecomQuantity":2,"origin":"IE"},
             {"boxId":"LAPTOP","boxName":"32 GB PC44800 5600MHz Memory",
-             "categoryName":"Memory - Laptop DDR5","sellPrice":35,"outOfEcomStock":0},
+             "categoryName":"Memory - Laptop DDR5","sellPrice":35,"ecomQuantity":1},
             {"boxId":"SODIMM","boxName":"32GB DDR5 SO–DIMM",
-             "categoryName":"Memory - DDR5","sellPrice":40,"outOfEcomStock":0},
+             "categoryName":"Memory - Desktop DDR5","sellPrice":40,"ecomQuantity":1},
+            {"boxId":"UK","boxName":"32GB DDR5 DIMM",
+             "categoryName":"Memory - Desktop DDR5","sellPrice":20,"ecomQuantity":1,"origin":"UK"},
             {"boxId":"STOREONLY","boxName":"16GB DDR5 DIMM",
-             "categoryName":"Memory - DDR5","sellPrice":100,"outOfStock":0,"outOfEcomStock":1}
-        ]}}}"#;
+             "categoryName":"Memory - Desktop DDR5","sellPrice":100,"stores":["Dublin"],"ecomQuantity":0}
+        ]}]}"#;
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&search_body(Category::Ram, 1)).unwrap(),
+            json!({"requests":[{
+                "indexName":"prod_cex_ie_price_asc",
+                "params":"query=&filters=categoryId%3D1086&hitsPerPage=50&page=0",
+            }]}),
+        );
         let (offers, last_page) = parse_page(body, Category::Ram, 1).unwrap();
         assert!(last_page);
         assert_eq!(offers.len(), 2);
@@ -160,20 +164,22 @@ mod tests {
 
     #[test]
     fn gpu_results_require_a_matching_graphics_card_and_use_raw_pagination() {
-        let body = r#"{"response":{"ack":"Success","data":{"totalRecords":51,"boxes":[
+        let body = r#"{"results":[{"page":0,"nbPages":2,"hits":[
             {"boxId":"XT","boxName":"Sapphire Pulse Radeon RX 9070 XT 16GB",
-             "categoryName":"GRAPHICS-CARDS-PCI-E","sellPrice":750,"ecomQuantityOnHand":1},
+             "categoryName":"GRAPHICS-CARDS-PCI-E","sellPrice":750,"ecomQuantity":1},
             {"boxId":"NONXT","boxName":"Sapphire Pulse Radeon RX 9070 16GB",
-             "categoryName":"Graphics Cards","sellPrice":600,"ecomQuantityOnHand":1},
+             "categoryName":"Graphics Cards","sellPrice":600,"ecomQuantity":1},
             {"boxId":"PC","boxName":"Gaming PC Radeon RX 9070 XT",
-             "categoryName":"Desktop PCs","sellPrice":1000,"ecomQuantityOnHand":1}
-        ]}}}"#;
+             "categoryName":"Desktop PCs","sellPrice":1000,"ecomQuantity":1}
+        ]}]}"#;
         let (offers, last_page) = parse_page(body, Category::Gpu, 1).unwrap();
         assert!(!last_page);
         assert_eq!(offers.len(), 1);
         assert_eq!(offers[0].url, "https://ie.webuy.com/product-detail?id=XT");
         assert_eq!(offers[0].delivered(), Some(75_000));
-        assert!(search_url(Category::Gpu, 2).contains("firstRecord=51"));
-        assert!(parse_page(body, Category::Gpu, 2).unwrap().1);
+        assert!(search_body(Category::Gpu, 2).contains("query=9070%20XT&hitsPerPage=50&page=1"));
+        assert!(parse_page(body, Category::Gpu, 2).is_err());
+        let last = r#"{"results":[{"page":1,"nbPages":2,"hits":[]}]}"#;
+        assert!(parse_page(last, Category::Gpu, 2).unwrap().1);
     }
 }

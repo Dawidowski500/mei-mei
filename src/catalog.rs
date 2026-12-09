@@ -135,7 +135,7 @@ impl Retailer {
                 };
                 format!("/s?k={query}&i=computers")
             }
-            Self::CexIe => return cex::search_url(category, page),
+            Self::CexIe => return cex::SEARCH_URL.to_owned(),
         };
         format!("{}{path}", self.base())
     }
@@ -312,8 +312,18 @@ pub fn fetch(retailer: Retailer, category: Category, pages: u8) -> Result<Catalo
     for page in 1..=pages {
         let url = retailer.url(category, page);
         let batch = (|| {
-            let mut response = match agent.get(&url).call() {
-                Err(ureq::Error::StatusCode(404)) if page > 1 => return Ok(None),
+            let response = if retailer == Retailer::CexIe {
+                agent
+                    .post(&url)
+                    .header("Content-Type", "application/json")
+                    .send(cex::search_body(category, page))
+            } else {
+                agent.get(&url).call()
+            };
+            let mut response = match response {
+                Err(ureq::Error::StatusCode(404)) if page > 1 && retailer != Retailer::CexIe => {
+                    return Ok(None);
+                }
                 result => result.context("requesting the catalog")?,
             };
             let body = response
