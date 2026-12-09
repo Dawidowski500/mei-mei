@@ -87,14 +87,19 @@ def scan_reply(path, command):
     return result
 
 
+def markdown_link(label, url):
+    """Link text to a URL, or plain text when the URL is missing or too long for an embed."""
+    if not url or len(url) > 300:
+        return label
+    url = url.replace("(", "%28").replace(")", "%29").replace(" ", "%20")
+    return f"[{label}]({url})"
+
+
 def comparison_line(label, deal):
     if deal is None:
         return f"**{label}** · No in-stock listing found"
     price, basis, title, url = listing_text(deal)
-    retailer = deal["retailer"]
-    if len(url) <= 300:
-        url = url.replace("(", "%28").replace(")", "%29")
-        retailer = f"[{retailer}]({url})"
+    retailer = markdown_link(deal["retailer"], url)
     cached = ""
     if deal.get("cached_at") is not None:
         cached = f" · cached <t:{deal['cached_at']}:R>"
@@ -142,10 +147,9 @@ def console_line(listing):
     if listing["cents"] is not None:
         euros, cents = divmod(listing["cents"], 100)
         price = f"€{euros}.{cents:02d}"
-    retailer = listing["retailer"]
-    if listing["url"] and len(listing["url"]) <= 300:
-        url = listing["url"].replace("(", "%28").replace(")", "%29").replace(" ", "%20")
-        retailer = f"[Buy at {retailer}]({url})"
+    retailer = markdown_link(f"Buy at {listing['retailer']}", listing["url"])
+    if retailer == f"Buy at {listing['retailer']}":
+        retailer = listing["retailer"]
     line = f"{stock} · **{price}** · {retailer}"
     if listing.get("cached_at") is not None:
         line += f" · cached <t:{listing['cached_at']}:R>"
