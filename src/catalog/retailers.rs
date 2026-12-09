@@ -25,9 +25,6 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
     });
     static SCAN_PATH: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)^/products/([a-z0-9._%+-]+)$").unwrap());
-    static CURRYS_PATH: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)^/products/.+-(\d+)\.html$").unwrap());
-    static SMYTHS_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^/p/(\d+)$").unwrap());
     static MEMORYC_PRICE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)€\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\s*\.\s*|\s+)(\d{2})\s*\(?incl\.?\s+vat")
             .unwrap()
@@ -55,17 +52,12 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
     static FINANCE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\b(?:from\s+£|paypal credit|scan finance)").unwrap());
 
-    static IRISH_EURO_PRICE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\x{20AC}\s*([0-9,]+)\s*\.\s*(\d{2})\b").unwrap());
-
     let (path_pattern, price_pattern) = match retailer {
         Retailer::MemoryC => (&*MEMORYC_PATH, &*MEMORYC_PRICE),
         Retailer::Caseking => (&*CASEKING_PATH, &*CASEKING_PRICE),
         Retailer::Elara => (&*ELARA_PATH, &*ELARA_PRICE),
         Retailer::Overclockers => (&*OVERCLOCKERS_PATH, &*OVERCLOCKERS_PRICE),
         Retailer::Scan => (&*SCAN_PATH, &*SCAN_PRICE),
-        Retailer::Currys => (&*CURRYS_PATH, &*IRISH_EURO_PRICE),
-        Retailer::Smyths => (&*SMYTHS_PATH, &*IRISH_EURO_PRICE),
         _ => unreachable!("retailer uses a separate parser"),
     };
     let mut seen_elara = HashSet::new();
@@ -97,8 +89,7 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
     let mut recognized = 0;
     while let Some((link, path, id, title)) = titles.next() {
         let end = titles.peek().map_or(html.len(), |next| next.0.start());
-        let markup = &html[link.end()..end];
-        let text = plain_text(markup);
+        let text = plain_text(&html[link.end()..end]);
         let price_area = if retailer == Retailer::Scan {
             FINANCE
                 .find(&text)
@@ -116,10 +107,7 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
         let price = amount
             .as_ref()
             .and_then(|amount| money_parts(&amount[1], &amount[2]));
-        let details = if matches!(
-            retailer,
-            Retailer::Elara | Retailer::Scan | Retailer::Currys | Retailer::Smyths
-        ) {
+        let details = if retailer == Retailer::Elara || retailer == Retailer::Scan {
             text.to_ascii_lowercase()
         } else {
             amount.as_ref().map_or_else(String::new, |amount| {
@@ -150,19 +138,17 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
             {
                 Availability::InStock
             }
-            Retailer::Currys | Retailer::Smyths => store_stock(stated_stock, markup),
             _ => stated_stock,
         };
-        if price.is_none()
-            && !(matches!(
-                retailer,
-                Retailer::Scan | Retailer::Currys | Retailer::Smyths
-            ) && stock == Availability::Unavailable)
-        {
+        if price.is_none() && !(retailer == Retailer::Scan && stock == Availability::Unavailable) {
             continue;
         }
         recognized += 1;
+        let specs = amount.as_ref().map_or(text.as_str(), |amount| {
+            &text[..amount.get(0).unwrap().start()]
+        });
         if !category.matches(&title, "")
+            || (category == Category::Ram && super::is_laptop_ram(specs))
             || (category == Category::Ram
                 && retailer == Retailer::Overclockers
                 && RAM_FILLER.is_match(&title))
@@ -183,9 +169,6 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
             },
             _ => None,
         };
-        let specs = amount.as_ref().map_or(text.as_str(), |amount| {
-            &text[..amount.get(0).unwrap().start()]
-        });
         offers.push(Offer {
             id,
             url: format!("{}/{}", retailer.base(), path.trim_start_matches('/')),
@@ -209,46 +192,6 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
         "no product listings found in the store response"
     );
     Ok(offers)
-}
-
-fn store_stock(stated: Availability, markup: &str) -> Availability {
-    if stated != Availability::Unknown {
-        return stated;
-    }
-    let markup = markup.to_ascii_lowercase();
-    if [
-        "outofstock",
-        "out_of_stock",
-        "out-of-stock",
-        "notify me when available",
-    ]
-    .iter()
-    .any(|phrase| markup.contains(phrase))
-    {
-        return Availability::Unavailable;
-    }
-    if [
-        "instock",
-        "in_stock",
-        "in-stock",
-        "add to basket",
-        "addtobasket",
-        "add-to-basket",
-        "add to bag",
-        "addtobag",
-        "buy now",
-        "in stock online",
-        "available to collect",
-        "available for delivery",
-        "lowstock",
-    ]
-    .iter()
-    .any(|phrase| markup.contains(phrase))
-    {
-        Availability::InStock
-    } else {
-        Availability::Unknown
-    }
 }
 
 #[cfg(test)]
