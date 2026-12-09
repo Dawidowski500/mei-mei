@@ -11,6 +11,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  protected-files:
+    name: Check .env and .gitignore
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the proposed merge
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Inspect changed paths
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          from pathlib import PurePosixPath
+
+          diff = subprocess.check_output([
+              "git", "diff", "--name-status", "-z", "--no-renames",
+              "--no-ext-diff", "HEAD^1", "HEAD", "--",
+          ])
+          entries = iter(diff.split(b"\0"))
+          blocked = []
+          ignore_changes = []
+          for status in entries:
+              if not status:
+                  break
+              path = os.fsdecode(next(entries))
+              name = PurePosixPath(path).name
+              if name == ".gitignore":
+                  ignore_changes.append(path)
+              elif status != b"D" and (name == ".env" or name.startswith(".env.")):
+                  blocked.append(path)
+
+          if ignore_changes:
+              print("::warning::.gitignore changed. Review which files become tracked or ignored.")
+              for path in ignore_changes:
+                  print(f"  {path!r}")
+
+          if blocked:
+              print("::error::This PR adds or modifies a .env file. Keep local configuration out of Git.")
+              for path in blocked:
+                  print(f"  {path!r}")
+              raise SystemExit(1)
+          PY
+
   test:
     name: Test Mei Mei
     runs-on: ubuntu-latest
