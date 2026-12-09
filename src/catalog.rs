@@ -101,14 +101,15 @@ impl Retailer {
         }
     }
 
-    pub fn url(self, category: Category, page: u8) -> String {
+    /// The catalog page for a RAM or GPU search, or `None` when the store has no such catalog.
+    pub fn url(self, category: Category, page: u8) -> Option<String> {
         let path = match self {
-            Self::Paradigit => format!("/components/{}/page/{page}", category.path()),
+            Self::Paradigit => format!("/components/{}/page/{page}", category.path()?),
             Self::MemoryC => {
                 let category = match category {
                     Category::Ram => "/computer-memory/ddr5/c-251",
                     Category::Gpu => "/computer-components/gpu-graphics-cards/c-158",
-                    Category::Ps5Pro => unreachable!(),
+                    Category::Ps5Pro => return None,
                 };
                 if page == 1 {
                     format!("{category}?fc=IE")
@@ -120,7 +121,7 @@ impl Retailer {
                 let category = match category {
                     Category::Ram => "memory/ddr5",
                     Category::Gpu => "graphics-cards/amd/rx-9000/radeon-rx-9070-xt",
-                    Category::Ps5Pro => unreachable!(),
+                    Category::Ps5Pro => return None,
                 };
                 format!("/en/pc-components/{category}?page={page}")
             }
@@ -138,7 +139,7 @@ impl Retailer {
                     (Self::Overclockers, Category::Gpu) => {
                         "/pc-components/graphics-cards/amd-graphics-cards/amd-radeon-rx-9070-xt-graphics-cards"
                     }
-                    _ => unreachable!(),
+                    _ => return None,
                 };
                 if page == 1 {
                     catalog.to_owned()
@@ -153,21 +154,21 @@ impl Retailer {
                 Category::Gpu => {
                     "/shop/computer-hardware/gpu-amd-gaming/amd-radeon-rx-9070-xt-graphics-cards"
                 }
-                Category::Ps5Pro => unreachable!(),
+                Category::Ps5Pro => return None,
             }
             .to_owned(),
             Self::AmazonIe | Self::AmazonDe | Self::AmazonUk => {
                 let query = match category {
                     Category::Ram => "DDR5+RAM",
                     Category::Gpu => "Radeon+RX+9070+XT",
-                    Category::Ps5Pro => unreachable!(),
+                    Category::Ps5Pro => return None,
                 };
                 format!("/s?k={query}&i=computers")
             }
-            Self::CexIe => return cex::SEARCH_URL.to_owned(),
-            _ => unreachable!("PS5 Pro sources use the console catalog"),
+            Self::CexIe if category != Category::Ps5Pro => return Some(cex::SEARCH_URL.to_owned()),
+            _ => return None,
         };
-        format!("{}{path}", self.base())
+        Some(format!("{}{path}", self.base()))
     }
 
     pub fn is_amazon(self) -> bool {
@@ -175,7 +176,7 @@ impl Retailer {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
     Ram,
     Gpu,
@@ -197,11 +198,11 @@ impl Category {
         }
     }
 
-    fn path(self) -> &'static str {
+    fn path(self) -> Option<&'static str> {
         match self {
-            Self::Ram => "ram",
-            Self::Gpu => "graphics-cards",
-            Self::Ps5Pro => unreachable!(),
+            Self::Ram => Some("ram"),
+            Self::Gpu => Some("graphics-cards"),
+            Self::Ps5Pro => None,
         }
     }
 
@@ -350,13 +351,17 @@ pub fn fetch(retailer: Retailer, category: Category, pages: u8) -> Result<Catalo
         pages
     };
     for page in 1..=pages {
-        let url = retailer.url(category, page);
+        let url = retailer
+            .url(category, page)
+            .with_context(|| format!("{} has no {} catalog", retailer.label(), category.label()))?;
         let batch = (|| {
             let response = if retailer == Retailer::CexIe {
+                let body =
+                    cex::search_body(category, page).context("no CeX search for this category")?;
                 agent
                     .post(&url)
                     .header("Content-Type", "application/json")
-                    .send(cex::search_body(category, page))
+                    .send(body)
             } else {
                 agent.get(&url).call()
             };
@@ -581,5 +586,33 @@ mod tests {
     #[test]
     fn rejects_a_blocked_page() {
         assert!(parse_page("<h1>Access denied</h1>", Category::Gpu).is_err());
+    }
+
+    #[test]
+    fn unsupported_store_and_category_pairs_error_instead_of_panicking() {
+        for retailer in Retailer::PS5_PRO {
+            if !Retailer::ALL.contains(&retailer) {
+                for category in Category::ALL {
+                    assert!(retailer.url(category, 1).is_none(), "{}", retailer.label());
+                    assert!(fetch(retailer, category, 1).is_err());
+                }
+            }
+        }
+        for retailer in Retailer::ALL {
+            assert!(
+                retailer.url(Category::Ps5Pro, 1).is_none(),
+                "{}",
+                retailer.label()
+            );
+            // Stores without a PS5 Pro page fail fast, with no network request.
+            if retailer != Retailer::AmazonIe {
+                assert!(fetch(retailer, Category::Ps5Pro, 1).is_err());
+            }
+        }
+        for retailer in Retailer::ALL {
+            for category in Category::ALL {
+                assert!(retailer.url(category, 1).is_some(), "{}", retailer.label());
+            }
+        }
     }
 }
