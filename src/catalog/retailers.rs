@@ -144,7 +144,11 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
             continue;
         }
         recognized += 1;
+        let specs = amount.as_ref().map_or(text.as_str(), |amount| {
+            &text[..amount.get(0).unwrap().start()]
+        });
         if !category.matches(&title, "")
+            || (category == Category::Ram && super::is_laptop_ram(specs))
             || (category == Category::Ram
                 && retailer == Retailer::Overclockers
                 && RAM_FILLER.is_match(&title))
@@ -165,9 +169,6 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
             },
             _ => None,
         };
-        let specs = amount.as_ref().map_or(text.as_str(), |amount| {
-            &text[..amount.get(0).unwrap().start()]
-        });
         offers.push(Offer {
             id,
             url: format!("{}/{}", retailer.base(), path.trim_start_matches('/')),

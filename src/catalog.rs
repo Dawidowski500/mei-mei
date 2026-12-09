@@ -5,6 +5,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 mod amazon;
+mod cex;
 mod retailers;
 
 const PARADIGIT_DELIVERY: u64 = 995;
@@ -21,10 +22,11 @@ pub enum Retailer {
     Elara,
     Overclockers,
     Scan,
+    CexIe,
 }
 
 impl Retailer {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Paradigit,
         Self::MemoryC,
         Self::Caseking,
@@ -34,6 +36,7 @@ impl Retailer {
         Self::Elara,
         Self::Overclockers,
         Self::Scan,
+        Self::CexIe,
     ];
 
     pub fn label(self) -> &'static str {
@@ -47,6 +50,7 @@ impl Retailer {
             Self::Elara => "Elara",
             Self::Overclockers => "Overclockers",
             Self::Scan => "Scan UK",
+            Self::CexIe => "CeX IE (used)",
         }
     }
 
@@ -61,6 +65,7 @@ impl Retailer {
             Self::Elara => "https://www.elara.ie",
             Self::Overclockers => "https://www.overclockers.co.uk",
             Self::Scan => "https://www.scan.co.uk",
+            Self::CexIe => "https://ie.webuy.com",
         }
     }
 
@@ -130,6 +135,7 @@ impl Retailer {
                 };
                 format!("/s?k={query}&i=computers")
             }
+            Self::CexIe => return cex::search_url(category, page),
         };
         format!("{}{path}", self.base())
     }
@@ -171,7 +177,11 @@ impl Category {
         static GPU: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?i)\b(?:rx[\s-]*)?9070[\s-]*xt\b").unwrap());
         match self {
-            Self::Ram => DDR5.is_match(title) || DDR5.is_match(description),
+            Self::Ram => {
+                (DDR5.is_match(title) || DDR5.is_match(description))
+                    && !is_laptop_ram(title)
+                    && !is_laptop_ram(description)
+            }
             Self::Gpu => GPU.is_match(title),
         }
     }
@@ -205,6 +215,16 @@ impl Category {
         }
         None
     }
+}
+
+pub(crate) fn is_laptop_ram(text: &str) -> bool {
+    static LAPTOP: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)\b(?:so[\s\p{Pd}]*dimm|laptop|notebook(?:speicher)?|262[\s\p{Pd}]*pins?)\b",
+        )
+        .unwrap()
+    });
+    LAPTOP.is_match(text)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -296,26 +316,30 @@ pub fn fetch(retailer: Retailer, category: Category, pages: u8) -> Result<Catalo
                 Err(ureq::Error::StatusCode(404)) if page > 1 => return Ok(None),
                 result => result.context("requesting the catalog")?,
             };
-            let html = response
+            let body = response
                 .body_mut()
                 .read_to_string()
                 .context("reading the catalog")?;
+            if retailer == Retailer::CexIe {
+                return cex::parse_page(&body, category, page).map(Some);
+            }
             let offers = match retailer {
-                Retailer::Paradigit => parse_page(&html, category),
+                Retailer::Paradigit => parse_page(&body, category),
                 Retailer::AmazonIe | Retailer::AmazonDe | Retailer::AmazonUk => {
-                    amazon::parse_page(&html, retailer, category)
+                    amazon::parse_page(&body, retailer, category)
                 }
-                _ => retailers::parse_page(&html, retailer, category),
+                _ => retailers::parse_page(&body, retailer, category),
             }?;
-            Ok::<_, anyhow::Error>(Some(offers))
+            let last_page = offers.is_empty() && retailer == Retailer::Elara;
+            Ok(Some((offers, last_page)))
         })();
         match batch.with_context(|| format!("catalog page {page}")) {
-            Ok(Some(batch)) => {
-                if batch.is_empty() && retailer == Retailer::Elara {
-                    break;
-                }
+            Ok(Some((batch, last_page))) => {
                 for offer in batch {
                     offers.entry(offer.id.clone()).or_insert(offer);
+                }
+                if last_page {
+                    break;
                 }
             }
             Ok(None) => break,

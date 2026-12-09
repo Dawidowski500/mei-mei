@@ -139,14 +139,15 @@ mod tests {
     }
 
     #[test]
-    fn laptop_memory_is_included_and_blocked_pages_report_an_error() {
+    fn laptop_memory_is_excluded_and_blocked_pages_report_an_error() {
         let html = r#"<div data-asin="B0FFGAM1NG" data-component-type="s-search-result">
              <h2>Crucial DDR5 32GB Laptop Memory</h2>
              <span class="a-price"><span class="a-offscreen">&euro;239.95</span></span>
         </div>"#;
-        assert_eq!(
-            parse_page(html, Retailer::AmazonIe, Category::Ram).unwrap()[0].price,
-            Some(23995)
+        assert!(
+            parse_page(html, Retailer::AmazonIe, Category::Ram)
+                .unwrap()
+                .is_empty()
         );
         assert!(
             parse_page(

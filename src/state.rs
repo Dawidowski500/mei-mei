@@ -84,7 +84,10 @@ pub fn load(path: &Path) -> Result<State> {
         Ok(file) => {
             let mut state: State = serde_json::from_reader(io::BufReader::new(file))
                 .context("reading saved prices")?;
-            for offer in &mut state[Category::Ram.index()].offers {
+            let ram = &mut state[Category::Ram.index()];
+            ram.offers
+                .retain(|offer| !crate::catalog::is_laptop_ram(&offer.title));
+            for offer in &mut ram.offers {
                 if offer.ram_gb.is_none() {
                     offer.ram_gb = Category::Ram.ram_capacity(&offer.title, "");
                 }
@@ -229,7 +232,7 @@ mod tests {
     fn old_cache_loads_as_paradigit_with_original_history() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prices.json");
-        fs::write(&path, r#"[{"offers":[{"id":"1","title":"DDR5 2x16GB RAM kit","url":"https://www.paradigit.ie/","price":10000,"stock":"InStock"}],"history":{"1":{"low":10995,"last":10995,"change":0}},"updated":10},{"offers":[],"history":{},"updated":null}]"#).unwrap();
+        fs::write(&path, r#"[{"offers":[{"id":"1","title":"DDR5 2x16GB RAM kit","url":"https://www.paradigit.ie/","price":10000,"stock":"InStock"},{"id":"2","title":"DDR5 32GB SO DIMM","url":"https://www.amazon.ie/","price":3000,"stock":"InStock","retailer":"AmazonIe","ram_gb":32}],"history":{"1":{"low":10995,"last":10995,"change":0}},"updated":10},{"offers":[],"history":{},"updated":null}]"#).unwrap();
         let loaded = load(&path).unwrap();
         let offer = &loaded[0].offers[0];
         assert_eq!(offer.retailer, Retailer::Paradigit);
@@ -238,5 +241,6 @@ mod tests {
         assert_eq!(loaded[0].checked[&Retailer::Paradigit], 10);
         assert_eq!(offer.ram_gb, Some(32));
         assert_eq!(loaded[0].offers_from(Retailer::Paradigit).count(), 1);
+        assert_eq!(loaded[0].offers_from(Retailer::AmazonIe).count(), 0);
     }
 }
