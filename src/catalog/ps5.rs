@@ -28,7 +28,7 @@ fn products(retailer: Retailer) -> &'static [(&'static str, &'static str)] {
             ("B0FRYBZR91", "/dp/B0FRYBZR91"),
             ("B0DJH2NS6R", "/dp/B0DJH2NS6R"),
         ],
-        _ => unreachable!("retailer has no fixed PS5 Pro products"),
+        _ => &[],
     }
 }
 

@@ -43,20 +43,23 @@ fn main() -> Result<()> {
     alerts::run(&state::state_path()?, args.pages, interval)
 }
 
+/// RAM and GPU stores check both of those categories. The PS5 Pro retailers check only PS5 Pro.
+fn refresh_jobs() -> Vec<(Retailer, &'static [Category])> {
+    let ram_and_gpu = Retailer::ALL
+        .into_iter()
+        .map(|retailer| (retailer, Category::ALL.as_slice()));
+    let ps5_pro = Retailer::PS5_PRO
+        .into_iter()
+        .map(|retailer| (retailer, [Category::Ps5Pro].as_slice()));
+    ram_and_gpu.chain(ps5_pro).collect()
+}
+
 fn start_refresh(sender: &Sender<Refresh>, pages: u8) {
     let fx_sender = sender.clone();
     thread::spawn(move || {
         let _ = fx_sender.send(Refresh::ExchangeRate(fx::fetch()));
     });
-    for (retailer, categories) in Retailer::ALL
-        .into_iter()
-        .map(|retailer| (retailer, Category::ALL.as_slice()))
-        .chain(
-            Retailer::PS5_PRO
-                .into_iter()
-                .map(|retailer| (retailer, [Category::Ps5Pro].as_slice())),
-        )
-    {
+    for (retailer, categories) in refresh_jobs() {
         let sender = sender.clone();
         thread::spawn(move || {
             for &category in categories {
@@ -74,4 +77,36 @@ fn start_refresh(sender: &Sender<Refresh>, pages: u8) {
 
 fn money(currency: char, cents: u64) -> String {
     format!("{currency}{}.{:02}", cents / 100, cents % 100)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ps5_pro_retailers_never_check_ram_or_gpu() {
+        let jobs = refresh_jobs();
+        for retailer in Retailer::PS5_PRO {
+            let categories: Vec<_> = jobs
+                .iter()
+                .filter(|(store, _)| *store == retailer)
+                .flat_map(|(_, categories)| categories.iter().copied())
+                .collect();
+            assert!(
+                categories.contains(&Category::Ps5Pro),
+                "{}",
+                retailer.label()
+            );
+            if !Retailer::ALL.contains(&retailer) {
+                assert_eq!(categories, [Category::Ps5Pro], "{}", retailer.label());
+            }
+        }
+        for retailer in Retailer::ALL {
+            for category in Category::ALL {
+                assert!(jobs.iter().any(
+                    |(store, categories)| *store == retailer && categories.contains(&category)
+                ));
+            }
+        }
+    }
 }
