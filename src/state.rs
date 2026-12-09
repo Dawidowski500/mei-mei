@@ -159,7 +159,7 @@ mod tests {
     fn offer(retailer: Retailer, id: &str, price: u64) -> Offer {
         Offer {
             id: id.into(),
-            title: "Test listing".into(),
+            title: "DDR5 Radeon RX 9070 XT test listing".into(),
             url: "https://example.com/".into(),
             price: Some(price),
             stock: Availability::InStock,

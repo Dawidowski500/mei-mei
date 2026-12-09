@@ -214,6 +214,8 @@ impl Category {
 
     pub(crate) fn matches(self, title: &str, description: &str) -> bool {
         static DDR5: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bddr\s*5\b").unwrap());
+        static LAPTOP_MEMORY: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(?i)\b(?:laptop|notebook|sodimm|so-dimm)\b").unwrap());
         static GPU: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?i)\b(?:rx[\s-]*)?9070[\s-]*xt\b").unwrap());
         static PS5_PRO: LazyLock<Regex> =
@@ -222,7 +224,11 @@ impl Category {
             Regex::new(r"(?i)\b(?:controller|headset|charging|charger|stand|skin|cover|remote|disc drive|faceplate|replacement)\b").unwrap()
         });
         match self {
-            Self::Ram => DDR5.is_match(title) || DDR5.is_match(description),
+            Self::Ram => {
+                (DDR5.is_match(title) || DDR5.is_match(description))
+                    && !LAPTOP_MEMORY.is_match(title)
+                    && !LAPTOP_MEMORY.is_match(description)
+            }
             Self::Gpu => GPU.is_match(title),
             Self::Ps5Pro => {
                 PS5_PRO.is_match(title)
