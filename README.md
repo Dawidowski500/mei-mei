@@ -2,6 +2,10 @@
 
 A Discord bot for desktop DDR5 RAM and Radeon RX 9070 XT listings from Paradigit, MemoryC, Caseking, Amazon Ireland, Amazon Germany, Amazon UK, Elara, Overclockers UK, Scan UK, and CeX Ireland.
 
+## Pull request checks
+
+GitHub Actions runs **Test Mei Mei** when a pull request opens or changes. It checks Rust formatting, lint, tests and the release build, then verifies that the Python Discord launcher and its dependencies can be imported. The checks run without a bot token or live Discord and retailer calls. Results appear in the pull request’s **Checks** tab.
+
 ## Run the Discord bot
 
 1. Create a Discord application with a bot user and install it in your server with the `bot` scope. Allow **View Channel**, **Send Messages**, and **Embed Links** in the alerts channel. [Discord bot setup](https://docs.discord.com/developers/quick-start/getting-started)

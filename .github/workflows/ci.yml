@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test Mei Mei
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the proposed merge
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+
+      - name: Check formatting and lint
+        run: |
+          cargo +stable fmt --all --check
+          cargo +stable clippy --locked --all-targets -- -D warnings
+
+      - name: Run Rust tests
+        run: cargo +stable test --locked
+
+      - name: Build and verify the release binary
+        run: |
+          cargo +stable build --release --locked
+          ./target/release/ram-gpu-watch --help
+
+      - name: Check the Discord Gateway launcher
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements-gateway.txt
+          .venv/bin/python -c 'import aiohttp, discord, discord_gateway'
