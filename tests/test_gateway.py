@@ -80,6 +80,15 @@ class Ps5ProEmbedTests(unittest.TestCase):
         self.assertIn("check failed, no saved listing", value)
         self.assertNotIn("](", value)
 
+    def test_failed_checks_show_the_reason(self):
+        for index in (1, 2):
+            self.assertIn("⚠️ requesting the PS5 Pro listing: http status: 403", self.embed.fields[index].value)
+        self.assertNotIn("⚠️", self.embed.fields[0].value)
+
+    def test_reports_without_an_error_field_still_render(self):
+        listing = {key: value for key, value in REPORT["ps5_pro"][2].items() if key != "error"}
+        self.assertNotIn("⚠️", gateway.console_line(listing))
+
     def test_alert_target_is_shown_or_reported_off(self):
         self.assertIn("under €750", self.embed.description)
         off = dict(REPORT, targets=dict(REPORT["targets"], ps5_pro_under_eur=None))

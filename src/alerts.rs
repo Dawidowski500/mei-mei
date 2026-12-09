@@ -125,12 +125,25 @@ struct ConsoleListing<'a> {
     cents: Option<u64>,
     stock: Availability,
     check_failed: bool,
+    /// Why the last check failed or was partial, shortened for Discord.
+    error: Option<String>,
     cached_at: Option<u64>,
+}
+
+/// One line of the reason a check failed, short enough for an embed field.
+fn short_error(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut short: String = line.chars().take(200).collect();
+    if line.chars().count() > 200 {
+        short.push('…');
+    }
+    short
 }
 
 fn console_listings<'a>(
     catalogs: &'a [(Category, Retailer, crate::catalog::Catalog)],
     saved: &'a state::Snapshot,
+    errors: &[(Retailer, String)],
 ) -> Vec<ConsoleListing<'a>> {
     let mut listings: Vec<_> = Retailer::PS5_PRO
         .iter()
@@ -154,6 +167,15 @@ fn console_listings<'a>(
                 stock: offer.map_or(Availability::Unknown, |offer| offer.stock),
                 check_failed: fresh.is_none()
                     || fresh.is_some_and(|(_, _, catalog)| catalog.warning.is_some()),
+                error: errors
+                    .iter()
+                    .find(|(store, _)| *store == retailer)
+                    .map(|(_, error)| short_error(error))
+                    .or_else(|| {
+                        fresh
+                            .and_then(|(_, _, catalog)| catalog.warning.as_deref())
+                            .map(short_error)
+                    }),
                 cached_at: cached.and_then(|_| saved.checked.get(&retailer).copied()),
             }
         })
@@ -383,6 +405,7 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
     let mut catalogs = Vec::new();
     let mut failed = 0;
     let mut amazon_failed = Vec::new();
+    let mut console_errors = Vec::new();
     for refresh in receiver {
         match refresh {
             Refresh::Catalog(category, retailer, Ok(catalog)) => {
@@ -393,7 +416,9 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
             }
             Refresh::Catalog(category, retailer, Err(error)) => {
                 failed += 1;
-                if retailer.is_amazon() && category != Category::Ps5Pro {
+                if category == Category::Ps5Pro {
+                    console_errors.push((retailer, format!("{error:#}")));
+                } else if retailer.is_amazon() {
                     amazon_failed.push((category, retailer));
                 }
                 eprintln!("{} {}: {error:#}", retailer.label(), category.label());
@@ -474,7 +499,11 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
                     })
             }),
         comparison_watches: best.watch_labels(),
-        ps5_pro: console_listings(&catalogs, &prices[Category::Ps5Pro.index()]),
+        ps5_pro: console_listings(
+            &catalogs,
+            &prices[Category::Ps5Pro.index()],
+            &console_errors,
+        ),
     };
     let report_path = price_path.with_file_name(format!("discord-{}.scan.json", bot.channel_id()));
     if let Err(error) = save_json(&report_path, &report) {
@@ -827,7 +856,11 @@ mod tests {
             warning: None,
         };
         let catalogs = vec![(Category::Ps5Pro, Retailer::Smyths, fresh)];
-        let listings = console_listings(&catalogs, &saved);
+        let errors = vec![(
+            Retailer::Currys,
+            "requesting the PS5 Pro listing: http status: 403".to_owned(),
+        )];
+        let listings = console_listings(&catalogs, &saved, &errors);
         assert_eq!(listings.len(), 6);
         assert_eq!(listings[0].retailer, "Smyths");
         assert_eq!(listings[0].cents, Some(79_900));
@@ -840,6 +873,11 @@ mod tests {
         assert_eq!((did.cents, did.cached_at), (Some(80_000), Some(42)));
         let currys = listings.iter().find(|l| l.retailer == "Currys").unwrap();
         assert!(currys.check_failed && currys.url.is_none());
+        assert_eq!(
+            currys.error.as_deref(),
+            Some("requesting the PS5 Pro listing: http status: 403")
+        );
+        assert!(listings[0].error.is_none());
     }
     #[test]
     fn scan_report_matches_the_shape_the_discord_launcher_reads() {
@@ -866,6 +904,8 @@ mod tests {
                 cents,
                 stock,
                 check_failed: failed,
+                error: failed
+                    .then(|| "requesting the PS5 Pro listing: http status: 403".to_owned()),
                 cached_at,
             };
         let report = ScanReport {
@@ -905,5 +945,12 @@ mod tests {
         let expected: serde_json::Value =
             serde_json::from_str(include_str!("../tests/fixtures/scan_report.json")).unwrap();
         assert_eq!(serde_json::to_value(&report).unwrap(), expected);
+    }
+    #[test]
+    fn long_errors_are_shortened_to_one_line() {
+        assert_eq!(short_error("a\n  b\tc"), "a b c");
+        let long = short_error(&"x".repeat(500));
+        assert_eq!(long.chars().count(), 201);
+        assert!(long.ends_with('…'));
     }
 }
