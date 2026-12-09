@@ -27,8 +27,7 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
         LazyLock::new(|| Regex::new(r"(?i)^/products/([a-z0-9._%+-]+)$").unwrap());
     static CURRYS_PATH: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)^/products/.+-(\d+)\.html$").unwrap());
-    static SMYTHS_PATH: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)^/p/(\d+)$").unwrap());
+    static SMYTHS_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^/p/(\d+)$").unwrap());
     static MEMORYC_PRICE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)€\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\s*\.\s*|\s+)(\d{2})\s*\(?incl\.?\s+vat")
             .unwrap()
@@ -56,9 +55,8 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
     static FINANCE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\b(?:from\s+£|paypal credit|scan finance)").unwrap());
 
-    static IRISH_EURO_PRICE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\x{20AC}\s*([0-9,]+)\s*\.\s*(\d{2})\b").unwrap()
-    });
+    static IRISH_EURO_PRICE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\x{20AC}\s*([0-9,]+)\s*\.\s*(\d{2})\b").unwrap());
 
     let (path_pattern, price_pattern) = match retailer {
         Retailer::MemoryC => (&*MEMORYC_PATH, &*MEMORYC_PRICE),
@@ -156,8 +154,10 @@ pub fn parse_page(html: &str, retailer: Retailer, category: Category) -> Result<
             _ => stated_stock,
         };
         if price.is_none()
-            && !(matches!(retailer, Retailer::Scan | Retailer::Currys | Retailer::Smyths)
-                && stock == Availability::Unavailable)
+            && !(matches!(
+                retailer,
+                Retailer::Scan | Retailer::Currys | Retailer::Smyths
+            ) && stock == Availability::Unavailable)
         {
             continue;
         }

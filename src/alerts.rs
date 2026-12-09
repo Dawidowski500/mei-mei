@@ -413,13 +413,7 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
                     }
                 }
             }
-            let observation = consider_listing(
-                &mut best,
-                *category,
-                offer,
-                target,
-                rate.as_ref(),
-            );
+            let observation = consider_listing(&mut best, *category, offer, target, rate.as_ref());
             match record(&mut active, key, observation, |cents, delivered| {
                 if notification_error.is_some() {
                     anyhow::bail!("Discord delivery paused until the next check");

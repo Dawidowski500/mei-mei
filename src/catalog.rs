@@ -216,9 +216,8 @@ impl Category {
         static DDR5: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bddr\s*5\b").unwrap());
         static GPU: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?i)\b(?:rx[\s-]*)?9070[\s-]*xt\b").unwrap());
-        static PS5_PRO: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"(?i)\b(?:playstation\s*5|ps5)\s*pro\b").unwrap()
-        });
+        static PS5_PRO: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(?i)\b(?:playstation\s*5|ps5)\s*pro\b").unwrap());
         static PS5_ACCESSORY: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"(?i)\b(?:controller|headset|charging|charger|stand|skin|cover|remote|disc drive|faceplate|replacement)\b").unwrap()
         });
@@ -349,8 +348,10 @@ pub fn fetch(retailer: Retailer, category: Category, pages: u8) -> Result<Catalo
     let mut offers = BTreeMap::new();
     let mut warning = None;
     let pages = if retailer.is_amazon()
-        || matches!(retailer, Retailer::Scan | Retailer::Currys | Retailer::Smyths)
-    {
+        || matches!(
+            retailer,
+            Retailer::Scan | Retailer::Currys | Retailer::Smyths
+        ) {
         1
     } else {
         pages
