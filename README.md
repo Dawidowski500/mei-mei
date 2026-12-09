@@ -1,6 +1,6 @@
-# RAM & GPU Watch
+# RAM, GPU & PS5 Pro Watch
 
-A Discord bot for desktop DDR5 RAM and Radeon RX 9070 XT listings from Paradigit, MemoryC, Caseking, Amazon Ireland, Amazon Germany, Amazon UK, Elara, Overclockers UK, Scan UK, and CeX Ireland.
+A Discord bot for desktop DDR5 RAM and Radeon RX 9070 XT listings from Paradigit, MemoryC, Caseking, Amazon Ireland, Amazon Germany, Amazon UK, Elara, Overclockers UK, Scan UK, and CeX Ireland. A separate PS5 Pro section tracks Smyths, Currys, DID Electrical, Harvey Norman, Very and Amazon Ireland.
 
 ## Pull request checks
 
@@ -20,7 +20,7 @@ python3 -m venv .venv
 (set -a; . ./.env && .venv/bin/python discord_gateway.py)
 ```
 
-The launcher runs the watcher and connects to Discord for presence, slash commands, and embeds. It scans at startup and every 15 minutes by default. It checks up to three catalog pages per category, with one page per category at Scan and each Amazon storefront. Pass `--interval 10` or `--pages 5` to change the polling interval or catalog depth. Run `cargo run --release -- --check` with the same environment variables for a single alert check.
+The launcher runs the watcher and connects to Discord for presence, slash commands, and embeds. It scans at startup and every 15 minutes by default. It checks up to three catalog pages per category, with one page per category at Scan and each Amazon storefront. Pass `--interval 10` or `--pages 5` to change the polling interval or RAM and GPU catalog depth. The PS5 Pro section always checks its fixed product pages. Run `cargo run --release -- --check` with the same environment variables for a single alert check.
 
 ## Prices and Irish delivery
 
@@ -32,13 +32,20 @@ The launcher runs the watcher and connects to Discord for presence, slash comman
 
 Priced Amazon listings count as in stock unless Amazon explicitly marks them unavailable. The watcher converts GBP item prices to estimated euros using the latest available ECB reference rate and caches the rate alongside price history. RAM capacities refer to the full kit. The watcher excludes laptop SO-DIMMs from all stores, including cached Amazon comparisons. [ECB reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
 
+### PS5 Pro retailers
+
+The PS5 Pro section records the item price, stock status and product link for Smyths, Currys, DID Electrical, Harvey Norman, Very and Amazon Ireland. Prices are item prices, so check delivery at checkout. The watcher excludes accessories (controllers, stands, cases, drives and similar) and standard PS5 consoles. Bundles that name a PS5 Pro console still count.
+
+Smyths, Currys, DID Electrical, Very and Amazon Ireland are read from fixed product pages and Harvey Norman from its product search. Unlike RAM and GPU listings, a priced Amazon PS5 Pro counts as in stock only when the page says so. A store that blocks or fails a check shows its last saved listing marked as cached. Retailers change their pages and may block automated requests, so check **Bot Status** for failed checks.
+
 ## Discord price alerts
 
-Default targets are strictly below €850 for an RX 9070 XT, €150 for a 16 GB kit, €300 for a 32 GB kit, and €600 for a 64 GB kit. Edit `${XDG_CONFIG_HOME:-$HOME/.config}/ram-gpu-watch/alerts.json` to override them. RAM keys are total kit capacities in GB and values are whole euro amounts. Omit a RAM size from the map to disable its alerts, or set the GPU target to `null` to disable GPU alerts.
+Default targets are strictly below €850 for an RX 9070 XT, €750 for a PS5 Pro, €150 for a 16 GB kit, €300 for a 32 GB kit, and €600 for a 64 GB kit. Edit `${XDG_CONFIG_HOME:-$HOME/.config}/ram-gpu-watch/alerts.json` to override them. RAM keys are total kit capacities in GB and values are whole euro amounts. Omit a RAM size from the map to disable its alerts, set `gpu_under_eur` to `null` to disable GPU alerts, or set `ps5_pro_under_eur` to `null` to disable PS5 Pro alerts. Keys missing from an older file use the defaults.
 
 ```json
 {
   "gpu_under_eur": 850,
+  "ps5_pro_under_eur": 750,
   "ram_under_eur": { "16": 150, "32": 300, "64": 600 }
 }
 ```
@@ -49,10 +56,11 @@ Default targets are strictly below €850 for an RX 9070 XT, €150 for a 16 GB 
 
 - `/status` shows the last scan time, check results, and alert thresholds.
 - `/deals` shows the lowest qualifying price found for each target in the last scan, including listings already posted as alerts.
+- `/ps5-pro` and the **PS5 Pro** panel show each Irish retailer's price, stock status and buy link. They include listings above the alert target, and mark cached or failed checks.
 - `/current-best` and the **Current Best** panel compare the cheapest in-stock listing from all stores with the cheapest across Amazon Ireland, Germany, and the UK. The comparison covers RX 9070 XT, 8 GB, 16 GB, 32 GB, 64 GB, and any extra RAM sizes with active targets. It includes prices above alert thresholds and uses delivered prices where available. Item prices with unknown Irish fees are marked **check checkout**. Priced Amazon listings use the same stock rules as alerts.
 
 The comparison lists failed Amazon checks. When a watch has no fresh Amazon result, a saved listing from a failed storefront can appear with its last-check time. Cached prices stay outside the all-store comparison and alert decisions.
 
 The commands reply privately in the alerts channel. If Discord blocks command registration, check that the app is installed in your server with the `applications.commands` scope. [Discord application commands](https://docs.discord.com/developers/interactions/application-commands#authorizing-your-application)
 
-The Gateway launcher also creates two embed messages in the alerts channel. **Current Best** lists in-stock prices and links. **Bot Status** shows the last scan time, check results, alert count, and targets. The bot edits the same messages after each scan, every 15 minutes by default. It remembers their IDs across restarts and replaces a deleted message after the next scan. Give the bot **Embed Links** in the alerts channel. [Discord permissions](https://docs.discord.com/developers/topics/permissions)
+The Gateway launcher also creates three embed messages in the alerts channel. **Current Best** lists in-stock prices and links. **PS5 Pro** lists the console at each Irish retailer. **Bot Status** shows the last scan time, check results, alert count, and targets. The bot edits the same messages after each scan, every 15 minutes by default. It remembers their IDs across restarts and replaces a deleted message after the next scan. Give the bot **Embed Links** in the alerts channel. [Discord permissions](https://docs.discord.com/developers/topics/permissions)

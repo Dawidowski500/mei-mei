@@ -13,13 +13,13 @@ use clap::Parser;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Post Irish DDR5 and RX 9070 XT price alerts to Discord"
+    about = "Post Irish DDR5, RX 9070 XT and PS5 Pro price alerts to Discord"
 )]
 struct Args {
     /// Minutes between refreshes
     #[arg(long, default_value_t = 15, value_parser = clap::value_parser!(u64).range(1..=1440))]
     interval: u64,
-    /// Maximum catalog pages per category per retailer (Amazon and Scan check one page)
+    /// Maximum RAM and GPU catalog pages per retailer (Amazon and Scan check one page)
     #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u8).range(1..=12))]
     pages: u8,
     /// Check once for deals and post alerts to Discord
@@ -48,10 +48,18 @@ fn start_refresh(sender: &Sender<Refresh>, pages: u8) {
     thread::spawn(move || {
         let _ = fx_sender.send(Refresh::ExchangeRate(fx::fetch()));
     });
-    for retailer in Retailer::ALL {
+    for (retailer, categories) in Retailer::ALL
+        .into_iter()
+        .map(|retailer| (retailer, Category::ALL.as_slice()))
+        .chain(
+            Retailer::PS5_PRO
+                .into_iter()
+                .map(|retailer| (retailer, [Category::Ps5Pro].as_slice())),
+        )
+    {
         let sender = sender.clone();
         thread::spawn(move || {
-            for category in Category::ALL {
+            for &category in categories {
                 let result = fetch(retailer, category, pages);
                 if sender
                     .send(Refresh::Catalog(category, retailer, result))

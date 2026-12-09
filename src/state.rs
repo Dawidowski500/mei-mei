@@ -68,7 +68,14 @@ pub fn now() -> u64 {
         .as_secs()
 }
 
-pub type State = [Snapshot; 2];
+pub type State = [Snapshot; 3];
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedState {
+    Current(State),
+    RamAndGpu([Snapshot; 2]),
+}
 
 pub fn state_path() -> Result<PathBuf> {
     let dir = std::env::var_os("XDG_STATE_HOME")
@@ -82,8 +89,12 @@ pub fn state_path() -> Result<PathBuf> {
 pub fn load(path: &Path) -> Result<State> {
     match File::open(path) {
         Ok(file) => {
-            let mut state: State = serde_json::from_reader(io::BufReader::new(file))
+            let saved = serde_json::from_reader(io::BufReader::new(file))
                 .context("reading saved prices")?;
+            let mut state = match saved {
+                SavedState::Current(state) => state,
+                SavedState::RamAndGpu([ram, gpu]) => [ram, gpu, Snapshot::default()],
+            };
             let ram = &mut state[Category::Ram.index()];
             ram.offers
                 .retain(|offer| !crate::catalog::is_laptop_ram(&offer.title));
@@ -242,5 +253,30 @@ mod tests {
         assert_eq!(offer.ram_gb, Some(32));
         assert_eq!(loaded[0].offers_from(Retailer::Paradigit).count(), 1);
         assert_eq!(loaded[0].offers_from(Retailer::AmazonIe).count(), 0);
+    }
+    #[test]
+    fn two_category_cache_gains_an_empty_ps5_pro_section_and_keeps_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prices.json");
+        fs::write(&path, r#"[{"offers":[],"history":{"k":{"low":1,"last":2,"change":3}},"updated":5},{"offers":[],"history":{"g":{"low":7,"last":8,"change":9}},"updated":6}]"#).unwrap();
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded[Category::Ram.index()].history["k"].low, 1);
+        assert_eq!(loaded[Category::Gpu.index()].history["g"].low, 7);
+        assert!(loaded[Category::Ps5Pro.index()].offers.is_empty());
+        let console = Retailer::Smyths;
+        let mut state = loaded;
+        update(
+            &path,
+            Category::Ps5Pro,
+            console,
+            vec![offer(console, "244166", 79_900)],
+            true,
+            &mut state,
+        )
+        .unwrap();
+        let saved = load(&path).unwrap();
+        assert_eq!(saved.len(), 3);
+        assert_eq!(saved[Category::Gpu.index()].history["g"].low, 7);
+        assert_eq!(saved[Category::Ps5Pro.index()].offers.len(), 1);
     }
 }

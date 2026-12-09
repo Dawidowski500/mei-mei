@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 mod amazon;
 mod cex;
+mod ps5;
 mod retailers;
 
 const PARADIGIT_DELIVERY: u64 = 995;
@@ -23,6 +24,11 @@ pub enum Retailer {
     Overclockers,
     Scan,
     CexIe,
+    Smyths,
+    Currys,
+    Did,
+    HarveyNorman,
+    Very,
 }
 
 impl Retailer {
@@ -39,6 +45,15 @@ impl Retailer {
         Self::CexIe,
     ];
 
+    pub const PS5_PRO: [Self; 6] = [
+        Self::Smyths,
+        Self::Currys,
+        Self::Did,
+        Self::HarveyNorman,
+        Self::Very,
+        Self::AmazonIe,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Paradigit => "Paradigit",
@@ -51,6 +66,11 @@ impl Retailer {
             Self::Overclockers => "Overclockers",
             Self::Scan => "Scan UK",
             Self::CexIe => "CeX IE (used)",
+            Self::Smyths => "Smyths",
+            Self::Currys => "Currys",
+            Self::Did => "DID Electrical",
+            Self::HarveyNorman => "Harvey Norman",
+            Self::Very => "Very",
         }
     }
 
@@ -66,6 +86,11 @@ impl Retailer {
             Self::Overclockers => "https://www.overclockers.co.uk",
             Self::Scan => "https://www.scan.co.uk",
             Self::CexIe => "https://ie.webuy.com",
+            Self::Smyths => "https://www.smythstoys.com",
+            Self::Currys => "https://www.currys.ie",
+            Self::Did => "https://www.did.ie",
+            Self::HarveyNorman => "https://www.harveynorman.ie",
+            Self::Very => "https://www.very.ie",
         }
     }
 
@@ -83,6 +108,7 @@ impl Retailer {
                 let category = match category {
                     Category::Ram => "/computer-memory/ddr5/c-251",
                     Category::Gpu => "/computer-components/gpu-graphics-cards/c-158",
+                    Category::Ps5Pro => unreachable!(),
                 };
                 if page == 1 {
                     format!("{category}?fc=IE")
@@ -94,6 +120,7 @@ impl Retailer {
                 let category = match category {
                     Category::Ram => "memory/ddr5",
                     Category::Gpu => "graphics-cards/amd/rx-9000/radeon-rx-9070-xt",
+                    Category::Ps5Pro => unreachable!(),
                 };
                 format!("/en/pc-components/{category}?page={page}")
             }
@@ -126,16 +153,19 @@ impl Retailer {
                 Category::Gpu => {
                     "/shop/computer-hardware/gpu-amd-gaming/amd-radeon-rx-9070-xt-graphics-cards"
                 }
+                Category::Ps5Pro => unreachable!(),
             }
             .to_owned(),
             Self::AmazonIe | Self::AmazonDe | Self::AmazonUk => {
                 let query = match category {
                     Category::Ram => "DDR5+RAM",
                     Category::Gpu => "Radeon+RX+9070+XT",
+                    Category::Ps5Pro => unreachable!(),
                 };
                 format!("/s?k={query}&i=computers")
             }
             Self::CexIe => return cex::SEARCH_URL.to_owned(),
+            _ => unreachable!("PS5 Pro sources use the console catalog"),
         };
         format!("{}{path}", self.base())
     }
@@ -149,6 +179,7 @@ impl Retailer {
 pub enum Category {
     Ram,
     Gpu,
+    Ps5Pro,
 }
 
 impl Category {
@@ -162,6 +193,7 @@ impl Category {
         match self {
             Self::Ram => "DDR5 RAM",
             Self::Gpu => "RX 9070 XT",
+            Self::Ps5Pro => "PS5 Pro",
         }
     }
 
@@ -169,6 +201,7 @@ impl Category {
         match self {
             Self::Ram => "ram",
             Self::Gpu => "graphics-cards",
+            Self::Ps5Pro => unreachable!(),
         }
     }
 
@@ -183,6 +216,7 @@ impl Category {
                     && !is_laptop_ram(description)
             }
             Self::Gpu => GPU.is_match(title),
+            Self::Ps5Pro => ps5::is_console(title),
         }
     }
 
@@ -253,7 +287,10 @@ pub struct Offer {
 
 impl Offer {
     pub fn availability(&self) -> Availability {
-        if self.retailer.is_amazon() && self.price.is_some() && self.stock == Availability::Unknown
+        if self.retailer.is_amazon()
+            && self.price.is_some()
+            && self.stock == Availability::Unknown
+            && !ps5::is_console(&self.title)
         {
             Availability::InStock
         } else {
@@ -302,6 +339,9 @@ pub fn fetch(retailer: Retailer, category: Category, pages: u8) -> Result<Catalo
         .user_agent("ram-gpu-watch/0.1")
         .build()
         .into();
+    if category == Category::Ps5Pro {
+        return ps5::fetch(&agent, retailer);
+    }
     let mut offers = BTreeMap::new();
     let mut warning = None;
     let pages = if retailer.is_amazon() || retailer == Retailer::Scan {
