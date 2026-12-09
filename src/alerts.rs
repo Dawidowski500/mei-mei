@@ -24,6 +24,7 @@ use crate::{
 struct Thresholds {
     gpu_under_eur: Option<u64>,
     ram_under_eur: BTreeMap<u16, u64>,
+    ps5_pro_under_eur: Option<u64>,
 }
 
 impl Default for Thresholds {
@@ -31,6 +32,7 @@ impl Default for Thresholds {
         Self {
             gpu_under_eur: Some(850),
             ram_under_eur: BTreeMap::from([(16, 150), (32, 300), (64, 600)]),
+            ps5_pro_under_eur: Some(750),
         }
     }
 }
@@ -50,6 +52,7 @@ impl Thresholds {
             config
                 .gpu_under_eur
                 .iter()
+                .chain(config.ps5_pro_under_eur.iter())
                 .chain(config.ram_under_eur.values())
                 .all(|eur| *eur <= u64::MAX / 100),
             "alert thresholds must fit in euro cents"
@@ -61,6 +64,7 @@ impl Thresholds {
         let euros = match category {
             Category::Gpu => self.gpu_under_eur?,
             Category::Ram => *self.ram_under_eur.get(&offer.ram_gb?)?,
+            Category::Ps5Pro => self.ps5_pro_under_eur?,
         };
         euros.checked_mul(100).filter(|cents| *cents > 0)
     }
@@ -110,6 +114,59 @@ struct ScanReport<'a> {
     amazon_failed: Vec<String>,
     amazon_uk_rate_missing: bool,
     comparison_watches: Vec<String>,
+    ps5_pro: Vec<ConsoleListing<'a>>,
+}
+
+#[derive(Serialize)]
+struct ConsoleListing<'a> {
+    retailer: &'static str,
+    title: Option<&'a str>,
+    url: Option<&'a str>,
+    cents: Option<u64>,
+    stock: Availability,
+    check_failed: bool,
+    cached_at: Option<u64>,
+}
+
+fn console_listings<'a>(
+    catalogs: &'a [(Category, Retailer, crate::catalog::Catalog)],
+    saved: &'a state::Snapshot,
+) -> Vec<ConsoleListing<'a>> {
+    let mut listings: Vec<_> = Retailer::PS5_PRO
+        .iter()
+        .map(|&retailer| {
+            let fresh = catalogs
+                .iter()
+                .find(|(category, store, _)| *category == Category::Ps5Pro && *store == retailer);
+            let select = |offer: &&Offer| (offer.stock, offer.price.unwrap_or(u64::MAX));
+            let fresh_offer =
+                fresh.and_then(|(_, _, catalog)| catalog.offers.iter().min_by_key(select));
+            let cached = fresh
+                .is_none()
+                .then(|| saved.offers_from(retailer).min_by_key(select))
+                .flatten();
+            let offer = fresh_offer.or(cached);
+            ConsoleListing {
+                retailer: retailer.label(),
+                title: offer.map(|offer| offer.title.as_str()),
+                url: offer.map(|offer| offer.url.as_str()),
+                cents: offer.and_then(|offer| offer.price),
+                stock: offer.map_or(Availability::Unknown, |offer| offer.stock),
+                check_failed: fresh.is_none()
+                    || fresh.is_some_and(|(_, _, catalog)| catalog.warning.is_some()),
+                cached_at: cached.and_then(|_| saved.checked.get(&retailer).copied()),
+            }
+        })
+        .collect();
+    listings.sort_by_key(|listing| {
+        (
+            listing.cached_at.is_some(),
+            listing.stock,
+            listing.cents.unwrap_or(u64::MAX),
+            listing.retailer,
+        )
+    });
+    listings
 }
 
 fn observe(offer: &Offer, rate: Option<&fx::Rate>) -> Observation {
@@ -178,6 +235,7 @@ impl<'a> BestListings<'a> {
                 .ram_gb
                 .filter(|capacity| self.ram_watches.contains(capacity))
                 .map(Some),
+            Category::Ps5Pro => None,
         }
     }
 
@@ -264,7 +322,9 @@ fn consider_listing<'a>(
     rate: Option<&fx::Rate>,
 ) -> Observation {
     let observation = observe(offer, rate);
-    if let Observation::Priced { cents, delivered } = observation {
+    if let Observation::Priced { cents, delivered } = observation
+        && category != Category::Ps5Pro
+    {
         let Some(capacity) = best.capacity(category, offer) else {
             return Observation::AboveOrUnavailable;
         };
@@ -333,7 +393,7 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
             }
             Refresh::Catalog(category, retailer, Err(error)) => {
                 failed += 1;
-                if retailer.is_amazon() {
+                if retailer.is_amazon() && category != Category::Ps5Pro {
                     amazon_failed.push((category, retailer));
                 }
                 eprintln!("{} {}: {error:#}", retailer.label(), category.label());
@@ -414,6 +474,7 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
                     })
             }),
         comparison_watches: best.watch_labels(),
+        ps5_pro: console_listings(&catalogs, &prices[Category::Ps5Pro.index()]),
     };
     let report_path = price_path.with_file_name(format!("discord-{}.scan.json", bot.channel_id()));
     if let Err(error) = save_json(&report_path, &report) {
@@ -712,5 +773,72 @@ mod tests {
             record(&mut active, key.into(), qualifying(), |_, _| Ok(())).unwrap(),
             Some(true)
         );
+    }
+    #[test]
+    fn ps5_pro_target_is_configurable_and_can_be_disabled() {
+        let console = offer(Retailer::Smyths, 74_999);
+        let limits = Thresholds::default();
+        assert_eq!(limits.target(Category::Ps5Pro, &console), Some(75_000));
+        assert_eq!(
+            observe(&console, None).under(75_000),
+            Observation::Priced {
+                cents: 74_999,
+                delivered: false
+            }
+        );
+        let custom: Thresholds = serde_json::from_str(r#"{"ps5_pro_under_eur": 700}"#).unwrap();
+        assert_eq!(custom.target(Category::Ps5Pro, &console), Some(70_000));
+        assert_eq!(custom.target(Category::Gpu, &console), Some(85_000));
+        let off: Thresholds = serde_json::from_str(r#"{"ps5_pro_under_eur": null}"#).unwrap();
+        assert_eq!(off.target(Category::Ps5Pro, &console), None);
+        // Config files written before the PS5 Pro section keep their RAM and GPU targets.
+        let old: Thresholds =
+            serde_json::from_str(r#"{"gpu_under_eur": 800, "ram_under_eur": {"16": 100}}"#)
+                .unwrap();
+        assert_eq!(old.target(Category::Gpu, &console), Some(80_000));
+        assert_eq!(old.target(Category::Ps5Pro, &console), Some(75_000));
+    }
+
+    #[test]
+    fn ps5_pro_listings_do_not_enter_gpu_or_ram_comparisons() {
+        let thresholds = Thresholds::default();
+        let mut best = BestListings::new(&thresholds);
+        let console = offer(Retailer::Currys, 70_000);
+        let seen = consider_listing(&mut best, Category::Ps5Pro, &console, Some(75_000), None);
+        assert_eq!(
+            seen,
+            Observation::Priced {
+                cents: 70_000,
+                delivered: false
+            }
+        );
+        assert!(best.all.is_empty() && best.amazon.is_empty());
+    }
+
+    #[test]
+    fn console_panel_lists_every_irish_retailer_with_cached_rows_marked() {
+        let mut saved = state::Snapshot::default();
+        let mut cached = offer(Retailer::Did, 80_000);
+        cached.title = "Sony PlayStation 5 Pro Console".into();
+        saved.checked.insert(Retailer::Did, 42);
+        saved.offers.push(cached);
+        let fresh = crate::catalog::Catalog {
+            offers: vec![offer(Retailer::Smyths, 79_900)],
+            warning: None,
+        };
+        let catalogs = vec![(Category::Ps5Pro, Retailer::Smyths, fresh)];
+        let listings = console_listings(&catalogs, &saved);
+        assert_eq!(listings.len(), 6);
+        assert_eq!(listings[0].retailer, "Smyths");
+        assert_eq!(listings[0].cents, Some(79_900));
+        assert!(!listings[0].check_failed && listings[0].cached_at.is_none());
+        let did = listings
+            .iter()
+            .find(|l| l.retailer == "DID Electrical")
+            .unwrap();
+        assert!(did.check_failed);
+        assert_eq!((did.cents, did.cached_at), (Some(80_000), Some(42)));
+        let currys = listings.iter().find(|l| l.retailer == "Currys").unwrap();
+        assert!(currys.check_failed && currys.url.is_none());
     }
 }

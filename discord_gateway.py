@@ -35,6 +35,8 @@ def scan_status(report):
         for gb, target in sorted(targets["ram_under_eur"].items(), key=lambda entry: int(entry[0]))
         if target
     )
+    if "ps5_pro_under_eur" in targets and targets["ps5_pro_under_eur"]:
+        limits.append(f"PS5 Pro under €{targets['ps5_pro_under_eur']}")
     result = (
         f"Last scan <t:{report['checked_at']}:R>\n"
         f"{report['complete']} complete · {report['partial']} partial · {report['failed']} failed\n"
@@ -127,17 +129,64 @@ def current_best_embed(discord, report):
     return current
 
 
+STOCK_LABELS = {
+    "InStock": "🟢 In stock",
+    "Incoming": "🟡 Pre-order / incoming",
+    "Unavailable": "🔴 Out of stock",
+}
+
+
+def console_line(listing):
+    stock = STOCK_LABELS.get(listing["stock"], "⚪ Stock unknown")
+    price = "price unavailable"
+    if listing["cents"] is not None:
+        euros, cents = divmod(listing["cents"], 100)
+        price = f"€{euros}.{cents:02d}"
+    retailer = listing["retailer"]
+    if listing["url"] and len(listing["url"]) <= 300:
+        url = listing["url"].replace("(", "%28").replace(")", "%29").replace(" ", "%20")
+        retailer = f"[Buy at {retailer}]({url})"
+    line = f"{stock} · **{price}** · {retailer}"
+    if listing.get("cached_at") is not None:
+        line += f" · cached <t:{listing['cached_at']}:R>"
+    elif listing.get("check_failed"):
+        line += " · last check failed" if listing["url"] else " · check failed, no saved listing"
+    return line
+
+
+def ps5_pro_embed(discord, report):
+    embed = discord.Embed(title="PS5 Pro", color=0x2F5BEA)
+    if report is None:
+        embed.description = "Waiting for the first price scan."
+        return embed
+    listings = report.get("ps5_pro")
+    if listings is None:
+        embed.description = "This scan is from an older watcher build. Rebuild and restart it for PS5 Pro prices."
+        return embed
+    target = report["targets"].get("ps5_pro_under_eur")
+    embed.description = f"Irish retailers, last scan <t:{report['checked_at']}:R>."
+    embed.description += (
+        f"\nAlerts when in stock under €{target}." if target else "\nPrice alerts are off."
+    )
+    embed.description += "\nPrices are item prices. Check delivery and stock at checkout."
+    for listing in listings:
+        title = " ".join((listing["title"] or "No listing found").split())[:110]
+        value = f"{console_line(listing)}\n{title}"
+        embed.add_field(name=listing["retailer"], value=value[:1024], inline=False)
+    return embed
+
+
 def panel_embeds(discord, report):
     current = current_best_embed(discord, report)
     status = discord.Embed(title="Bot Status", color=0x3273D5)
     if report is None:
         status.description = "Watcher started. The first scan is in progress."
-        return {"current_best": current, "status": status}
+        return {"current_best": current, "ps5_pro": ps5_pro_embed(discord, report), "status": status}
     status.description, limits = scan_status(report)
     status.add_field(name="Alert targets", value=limits[:1024], inline=False)
     if report["partial"] or report["failed"] or report["notification_failed"]:
         status.color = 0xD78614
-    return {"current_best": current, "status": status}
+    return {"current_best": current, "ps5_pro": ps5_pro_embed(discord, report), "status": status}
 
 
 def save_panel_ids(path, ids):
@@ -207,6 +256,7 @@ async def run(token, channel_id, args):
         "status": "Show the last price scan and alert targets",
         "deals": "Show the best qualifying listings from the last scan",
         "current-best": "Compare the cheapest in-stock prices across all stores and Amazon",
+        "ps5-pro": "Show PS5 Pro prices, stock and buy links at Irish retailers",
     }
     path = scan_path(channel_id)
     panels_path = path.with_name(f"discord-{channel_id}.panels.json")
@@ -230,6 +280,12 @@ async def run(token, channel_id, args):
                         content = None
                     except (OSError, ValueError):
                         content = "The last scan summary couldn’t be read."
+                elif command == "ps5-pro":
+                    try:
+                        embed = ps5_pro_embed(discord, read_scan(path))
+                        content = None
+                    except (OSError, ValueError):
+                        content = "The last scan summary couldn’t be read."
                 else:
                     content = scan_reply(path, command)
                 options = {"ephemeral": True, "allowed_mentions": discord.AllowedMentions.none()}
@@ -249,6 +305,10 @@ async def run(token, channel_id, args):
             @tree.command(name="current-best", description=definitions["current-best"], guild=guild)
             async def current_best(interaction: discord.Interaction):
                 await reply(interaction, "current-best")
+
+            @tree.command(name="ps5-pro", description=definitions["ps5-pro"], guild=guild)
+            async def ps5_pro(interaction: discord.Interaction):
+                await reply(interaction, "ps5-pro")
 
             # Upsert the watcher commands without overwriting the app's other commands.
             endpoint = (
@@ -270,7 +330,7 @@ async def run(token, channel_id, args):
                             )
 
         async def on_ready(self):
-            print("Discord Gateway connected. /status, /deals and /current-best are ready.", flush=True)
+            print("Discord Gateway connected. /status, /deals, /current-best and /ps5-pro are ready.", flush=True)
 
     program = Path(__file__).resolve().parent / "target" / "release" / "ram-gpu-watch"
     if not program.is_file():
@@ -279,7 +339,7 @@ async def run(token, channel_id, args):
     client = PriceWatchClient(
         intents=discord.Intents.none(),
         status=discord.Status.online,
-        activity=discord.Activity(type=discord.ActivityType.watching, name="RAM & GPU prices"),
+        activity=discord.Activity(type=discord.ActivityType.watching, name="RAM, GPU & PS5 Pro prices"),
     )
     child = await asyncio.create_subprocess_exec(str(program), "--watch-alerts", *args)
     stopping = asyncio.Event()

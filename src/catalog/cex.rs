@@ -15,6 +15,7 @@ pub(super) fn search_body(category: Category, page: u8) -> String {
             format!("query=&filters=categoryId%3D{DESKTOP_DDR5_ID}"),
         ),
         Category::Gpu => ("prod_cex_ie", "query=9070xt".to_owned()),
+        Category::Ps5Pro => unreachable!(),
     };
     let page = page - 1;
     json!({
