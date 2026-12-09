@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::json;
 
 use super::{Availability, Category, Offer, Retailer};
@@ -45,10 +45,29 @@ struct Listing {
     box_id: String,
     box_name: String,
     category_name: String,
+    #[serde(default, deserialize_with = "deserialize_category_id")]
     category_id: Option<u16>,
     sell_price: Option<f64>,
     ecom_quantity: Option<i64>,
     origin: Option<String>,
+}
+
+fn deserialize_category_id<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u16>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum CategoryId {
+        Number(u16),
+        Text(String),
+    }
+
+    Ok(
+        Option::<CategoryId>::deserialize(deserializer)?.and_then(|id| match id {
+            CategoryId::Number(number) => Some(number),
+            CategoryId::Text(text) => text.parse().ok(),
+        }),
+    )
 }
 
 pub(super) fn parse_page(body: &str, category: Category, page: u8) -> Result<(Vec<Offer>, bool)> {
@@ -133,7 +152,7 @@ mod tests {
     fn desktop_ram_uses_retail_price_and_online_stock() {
         let body = r#"{"results":[{"page":0,"nbPages":1,"hits":[
             {"boxId":"DESKTOP","boxName":"32 GB PC44800 5600MHz Memory",
-             "categoryName":"Memory - Desktop DDR5","categoryId":1086,"sellPrice":99.95,
+             "categoryName":"Memory - Desktop DDR5","categoryId":"1086","sellPrice":99.95,
              "cashPriceCalculated":40,"ecomQuantity":2,"origin":"IE"},
             {"boxId":"LAPTOP","boxName":"32 GB PC44800 5600MHz Memory",
              "categoryName":"Memory - Laptop DDR5","sellPrice":35,"ecomQuantity":1},
@@ -166,9 +185,9 @@ mod tests {
     fn gpu_results_require_a_matching_graphics_card_and_use_raw_pagination() {
         let body = r#"{"results":[{"page":0,"nbPages":2,"hits":[
             {"boxId":"XT","boxName":"Sapphire Pulse Radeon RX 9070XT 16GB",
-             "categoryName":"GRAPHICS-CARDS-PCI-E","sellPrice":750,"ecomQuantity":1},
+             "categoryName":"GRAPHICS-CARDS-PCI-E","categoryId":"892","sellPrice":750,"ecomQuantity":1},
             {"boxId":"XTSPACED","boxName":"ASUS TUF Radeon RX 9070 XT 16GB",
-             "categoryName":"Graphics Cards - PCI-E","sellPrice":760,"ecomQuantity":1},
+             "categoryName":"Graphics Cards - PCI-E","categoryId":892,"sellPrice":760,"ecomQuantity":1},
             {"boxId":"NONXT","boxName":"Sapphire Pulse Radeon RX 9070 16GB",
              "categoryName":"Graphics Cards","sellPrice":600,"ecomQuantity":1},
             {"boxId":"PC","boxName":"Gaming PC Radeon RX 9070 XT",
