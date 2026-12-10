@@ -62,41 +62,28 @@ jobs:
     name: Test Mei Mei
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # The oldest supported version, as shipped by Raspberry Pi OS Bookworm.
+      UV_PYTHON: "3.11"
     steps:
       - name: Check out the proposed merge
         uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - name: Set up Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
 
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+      - name: Install dependencies
+        run: uv sync --locked
 
       - name: Check formatting and lint
         run: |
-          cargo +stable fmt --all --check
-          cargo +stable clippy --locked --all-targets -- -D warnings
+          uv run ruff format --check .
+          uv run ruff check --output-format=github .
 
-      - name: Run Rust tests
-        run: cargo +stable test --locked
+      - name: Run tests
+        run: uv run python -m unittest discover -s tests -v
 
-      - name: Build and verify the release binary
-        run: |
-          cargo +stable build --release --locked
-          ./target/release/ram-gpu-watch --help
-
-      - name: Check the Discord Gateway launcher
-        run: |
-          python3 -m venv .venv
-          .venv/bin/python -m pip install -r requirements-gateway.txt
-          .venv/bin/python -c 'import aiohttp, discord, discord_gateway'
-
-      - name: Lint Python
-        run: |
-          .venv/bin/python -m pip install ruff==0.17.6
-          .venv/bin/ruff check --output-format=github .
-
-      - name: Run Discord launcher tests
-        run: .venv/bin/python -m unittest discover -s tests -v
+      - name: Check the program starts
+        run: uv run meimei --help

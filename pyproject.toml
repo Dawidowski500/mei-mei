@@ -1,0 +1,25 @@
+[project]
+name = "meimei"
+version = "0.2.0"
+description = "Irish DDR5 RAM and RX 9070 XT price alerts for Discord"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["aiohttp>=3.9,<4", "discord.py>=2.6,<3"]
+
+[project.scripts]
+meimei = "meimei.__main__:main"
+
+[dependency-groups]
+dev = ["ruff==0.17.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# Rules that catch likely bugs, without style preferences.
+select = ["E4", "E7", "E9", "F", "B"]

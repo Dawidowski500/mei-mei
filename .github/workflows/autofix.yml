@@ -23,14 +23,11 @@ jobs:
         with:
           ref: ${{ github.head_ref }}
 
-      - name: Format Rust
-        run: |
-          rustup toolchain install stable --profile minimal --component rustfmt
-          cargo +stable fmt --all
-
       # Anything ruff can't fix safely is reported by the CI workflow.
-      - name: Fix Python lint
-        run: pipx run ruff==0.17.6 check --fix --exit-zero .
+      - name: Fix lint and format
+        run: |
+          pipx run ruff==0.17.6 check --fix --exit-zero .
+          pipx run ruff==0.17.6 format .
 
       - name: Commit and push any fixes
         run: |

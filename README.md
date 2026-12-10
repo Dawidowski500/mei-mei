@@ -9,7 +9,7 @@ A Discord bot that watches Irish prices for **desktop DDR5 RAM** and the **Radeo
 
 ## Quick start
 
-You need [Rust](https://rustup.rs), Python 3, and Linux or macOS.
+You need Linux (including Raspberry Pi OS) or macOS, and [uv](https://docs.astral.sh/uv/), which installs the right Python and libraries for you.
 
 ### 1. Create the Discord bot
 
@@ -26,13 +26,14 @@ DISCORD_BOT_TOKEN=your-bot-token
 DISCORD_CHANNEL_ID=your-channel-id
 ```
 
-### 3. Install and run
+### 3. Run it
 
 ```sh
-cargo build --release --locked
-python3 -m venv .venv
-.venv/bin/pip install -r requirements-gateway.txt
-(set -a; . ./.env && .venv/bin/python discord_gateway.py)
+curl -LsSf https://astral.sh/uv/install.sh | sh   # skip if you already have uv
+git clone https://github.com/Kappa56799/mei-mei.git
+cd mei-mei
+# create your .env file here
+uv run --no-dev --env-file .env meimei
 ```
 
 The bot scans straight away, then every 15 minutes. The dashboard appears after the first scan.
@@ -43,9 +44,53 @@ Stop the bot, then:
 
 ```sh
 git pull
-cargo build --release --locked
-(set -a; . ./.env && .venv/bin/python discord_gateway.py)
+uv run --no-dev --env-file .env meimei
 ```
+
+## Running on a Raspberry Pi
+
+To keep the bot running after you log out, and start it when the Pi boots, create `~/.config/systemd/user/meimei.service`. This assumes the project is in `~/mei-mei`.
+
+```ini
+[Unit]
+Description=Mei Mei price bot
+
+[Service]
+WorkingDirectory=%h/mei-mei
+EnvironmentFile=%h/mei-mei/.env
+ExecStart=%h/.local/bin/uv run --locked --no-dev meimei
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+```
+
+Then turn it on:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now meimei
+sudo loginctl enable-linger "$USER"
+```
+
+| To | Run |
+|---|---|
+| See the log | `journalctl --user -u meimei -f` |
+| Restart after updating | `systemctl --user restart meimei` |
+| Stop it | `systemctl --user stop meimei` |
+
+### Moving from another computer
+
+Stop the bot there first, or you'll get every alert twice. To keep your price history, hidden listings and targets, run this on the old computer:
+
+```sh
+ssh pi@raspberrypi 'mkdir -p ~/.local/state ~/.config'
+scp -r ~/.local/state/ram-gpu-watch pi@raspberrypi:.local/state/
+scp -r ~/.config/ram-gpu-watch pi@raspberrypi:.config/   # only if you changed your targets
+```
+
+Replace `pi@raspberrypi` with your Pi's username and hostname.
 
 ## Using it in Discord
 
@@ -141,7 +186,7 @@ UK prices are converted to euros with the latest [ECB reference rate](https://ww
 
 ## Options
 
-Add these to the launch command, for example `.venv/bin/python discord_gateway.py --interval 10`.
+Add these to the end of the run command, for example `uv run --no-dev --env-file .env meimei --interval 10`.
 
 | Option | Default | What it does |
 |---|---|---|
@@ -150,10 +195,10 @@ Add these to the launch command, for example `.venv/bin/python discord_gateway.p
 
 Scan UK always reads one page. Amazon runs fixed searches: one for the GPU and five for RAM (general, 8, 16, 32 and 64 GB).
 
-To run a single check without the Discord launcher:
+To scan once, post any alerts and exit:
 
 ```sh
-(set -a; . ./.env && cargo run --release -- --check)
+uv run --no-dev --env-file .env meimei --check
 ```
 
 ## Troubleshooting
@@ -164,7 +209,7 @@ To run a single check without the Discord launcher:
 | `Partial refresh` | The first page loaded but a later one didn't. The results that did load are still used. |
 | Slash commands don't appear | Check the bot was invited with the `applications.commands` scope. |
 | No dashboard or alerts | Check the bot has **View Channel**, **Send Messages** and **Embed Links**. |
-| Buttons don't respond | Make sure `discord_gateway.py` is running. |
+| Buttons don't respond | Make sure the bot is running. |
 
 ## Where data is saved
 
@@ -172,14 +217,18 @@ Price history, alert history and hidden listings are kept in `~/.local/state/ram
 
 ## Development
 
-The Rust program in `src/` scans stores and posts alerts. `discord_gateway.py` runs it and handles the dashboard, commands and buttons.
+| Path | What it does |
+|---|---|
+| `meimei/stores/` | Reads each store's pages |
+| `meimei/fetch.py` | Downloads them |
+| `meimei/alerts.py` | Runs a scan, ranks listings and decides what to alert on |
+| `meimei/notify.py` | Posts alert cards |
+| `meimei/bot.py`, `dashboard.py`, `buttons.py` | Commands, the dashboard and the Fake button |
 
 ```sh
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-.venv/bin/python -m unittest discover -s tests
-pipx run ruff==0.17.6 check .
+uv run ruff format .
+uv run ruff check .
+uv run python -m unittest discover -s tests
 ```
 
-GitHub Actions runs these checks, plus a release build, on every pull request. It also formats the code and applies safe Python lint fixes, committing them to the PR branch, so pull before pushing more work. It also fails any pull request that adds or changes a `.env` file, and warns when `.gitignore` changes. None of the checks need a bot token or contact live stores.
+GitHub Actions runs these checks on every pull request. It also formats the code and applies safe lint fixes, committing them to the PR branch, so pull before pushing more work. It fails any pull request that adds or changes a `.env` file, and warns when `.gitignore` changes. None of the checks need a bot token or contact live stores.
