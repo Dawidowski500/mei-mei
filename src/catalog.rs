@@ -332,6 +332,9 @@ pub fn fetch(retailer: Retailer, category: Category, pages: u8) -> Result<Catalo
                     .post(&url)
                     .header("Content-Type", "application/json")
                     .send(cex::search_body(category, page))
+            } else if retailer == Retailer::AmazonUk {
+                // Amazon UK shows euro prices to Irish visitors unless GBP is requested.
+                agent.get(&url).header("Cookie", "i18n-prefs=GBP").call()
             } else {
                 agent.get(&url).call()
             };
