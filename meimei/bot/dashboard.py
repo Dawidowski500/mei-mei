@@ -2,7 +2,7 @@
 
 import discord
 
-from .files import read_json
+from ..scan.files import read_json
 
 
 def scan_status(report):

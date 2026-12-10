@@ -1,1 +1,1 @@
-"""One parser per kind of store page."""
+"""Getting prices: downloading store pages and reading them."""

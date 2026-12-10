@@ -3,10 +3,9 @@
 import json
 import unittest
 
-from meimei import fx
-from meimei.fetch import page_url
 from meimei.models import Availability, Category, RamTier, Retailer
-from meimei.stores import amazon, cex, paradigit, retailers
+from meimei.stores import amazon, cex, fx, paradigit, retailers
+from meimei.stores.fetch import page_url
 
 RAM, GPU = Category.RAM, Category.GPU
 
