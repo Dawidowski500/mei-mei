@@ -180,10 +180,19 @@ def store_section(heading, deals, watches, targets):
             if watch in by_watch
         ]
         if prices:
-            lines.append(f"**{size}**  " + "  ·  ".join(prices))
-    gpu = by_watch.get("RX 9070 XT")
-    if gpu:
-        lines.append(f"**9070 XT**  {price_text(gpu, targets.get('gpu_under_eur'))}")
+            lines.append(f"**RAM {size}**  " + "  ·  ".join(prices))
+    if len(lines) == 1:
+        lines.append("Nothing in stock found.")
+    return "\n".join(lines)
+
+
+def gpu_section(report):
+    """The RX 9070 XT from Amazon and from other stores, side by side."""
+    lines = ["### 🎮 GPU · RX 9070 XT"]
+    for label, key in (("Amazon", "amazon_best"), ("Other stores", "other_best")):
+        deal = next((deal for deal in report[key] if deal["watch"] == "RX 9070 XT"), None)
+        if deal:
+            lines.append(f"**{label}**  {price_text(deal, report['targets'].get('gpu_under_eur'))}")
     if len(lines) == 1:
         lines.append("Nothing in stock found.")
     return "\n".join(lines)
@@ -202,6 +211,7 @@ def dashboard_embed(discord, report):
     sections = [
         store_section("📦 Amazon", report["amazon_best"], watches, report["targets"]),
         store_section("🏬 Other stores", report["other_best"], watches, report["targets"]),
+        gpu_section(report),
     ]
     notes = [f"Updated <t:{report['checked_at']}:R>"]
     if report["failed"] or report["partial"]:
