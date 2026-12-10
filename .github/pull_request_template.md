@@ -10,8 +10,8 @@
 - [ ] Bug fix
 - [ ] Retailer parser change (a site changed its markup, URL or product ID)
 - [ ] Alert logic or thresholds (`alerts.json`, deal rules)
-- [ ] Discord launcher / embeds / slash commands (`discord_gateway.py`)
-- [ ] Saved state or config format (`state.rs`, price history, `alerts.json`)
+- [ ] Discord bot / embeds / slash commands (`meimei/bot.py`, `meimei/dashboard.py`)
+- [ ] Saved state or config format (`meimei/state.py`, price history, `alerts.json`)
 - [ ] CI, tests or tooling
 - [ ] Docs only
 - [ ] Refactor with no behaviour change
@@ -27,10 +27,9 @@
 
 ## Testing
 
-- [ ] `cargo fmt --check`
-- [ ] `cargo clippy --locked --all-targets -- -D warnings`
-- [ ] `cargo test --locked`
-- [ ] `python -m unittest discover -s tests` (needs `pip install -r requirements-gateway.txt`)
+- [ ] `uv run ruff format --check .`
+- [ ] `uv run ruff check .`
+- [ ] `uv run python -m unittest discover -s tests`
 - [ ] Parser changes: checked against a real page from a normal network, not only a fixture
 
 <!-- Paste anything notable: new tests added, a live `--check` run, or what you could not verify. -->
