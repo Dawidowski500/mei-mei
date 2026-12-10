@@ -65,11 +65,7 @@ def set_fake(path, url, message_id, blocked):
 def pending_before(path, scan_started_at):
     """Message IDs faked before this scan started."""
     _, pending = read(path)
-    return sorted(
-        message_id
-        for message_id, marked_at in pending.items()
-        if marked_at < scan_started_at
-    )
+    return sorted(message_id for message_id, marked_at in pending.items() if marked_at < scan_started_at)
 
 
 def deleted(path, message_id):
