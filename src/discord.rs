@@ -4,7 +4,10 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{catalog::Offer, money};
+use crate::{
+    catalog::{Offer, RamTier},
+    money,
+};
 
 pub struct Bot {
     channel_id: u64,
@@ -129,8 +132,17 @@ fn payload(offer: &Offer, cents: u64, delivered: bool) -> Value {
         .take(400)
         .collect();
     let url = offer.url.replace('<', "%3C").replace('>', "%3E");
+    let tier = offer
+        .ram_gb
+        .and_then(|_| RamTier::from_title(&offer.title))
+        .map_or_else(String::new, |tier| format!(" · {} RAM", tier.label()));
     json!({
-        "content": format!("**{kind} · {} · {price} {basis}**\n{title}\n<{url}>", offer.retailer.label()),
+        "content": format!("**{kind} · {} · {price} {basis}{tier}**\n{title}\n<{url}>", offer.retailer.label()),
+        // The Gateway launcher handles clicks on this button.
+        "components": [{
+            "type": 1,
+            "components": [{ "type": 2, "style": 4, "label": "Fake", "custom_id": "fake" }],
+        }],
         "allowed_mentions": { "parse": [] },
         "flags": 4,
     })

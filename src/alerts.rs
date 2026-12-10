@@ -14,7 +14,7 @@ use tempfile::NamedTempFile;
 
 use crate::{
     RAM_CAPACITIES, Refresh,
-    catalog::{Availability, Category, Offer, Retailer},
+    catalog::{Availability, Category, Offer, RamTier, Retailer},
     discord::Bot,
     fx, start_refresh, state,
 };
@@ -142,16 +142,20 @@ fn observe(offer: &Offer, rate: Option<&fx::Rate>) -> Observation {
     }
 }
 
-type RankedListings<'a> = BTreeMap<Option<u16>, (Deal<'a>, Option<u64>)>;
+/// RAM capacity and tier, or `None` for the GPU.
+type Watch = Option<(u16, RamTier)>;
+type RankedListings<'a> = BTreeMap<Watch, (Deal<'a>, Option<u64>)>;
 
 struct BestListings<'a> {
     all: RankedListings<'a>,
     amazon: RankedListings<'a>,
     ram_watches: BTreeSet<u16>,
+    /// URLs of listings marked as fake in Discord.
+    blocked: BTreeSet<String>,
 }
 
 impl<'a> BestListings<'a> {
-    fn new(thresholds: &Thresholds) -> Self {
+    fn new(thresholds: &Thresholds, blocked: BTreeSet<String>) -> Self {
         let ram_watches = RAM_CAPACITIES
             .into_iter()
             .chain(
@@ -165,23 +169,34 @@ impl<'a> BestListings<'a> {
             all: BTreeMap::new(),
             amazon: BTreeMap::new(),
             ram_watches,
+            blocked,
         }
     }
 
     fn watch_labels(&self) -> Vec<String> {
         std::iter::once(None)
-            .chain(self.ram_watches.iter().copied().map(Some))
+            .chain(
+                self.ram_watches
+                    .iter()
+                    .flat_map(|&capacity| RamTier::ALL.map(|tier| Some((capacity, tier)))),
+            )
             .map(watch_label)
             .collect()
     }
 
-    fn capacity(&self, category: Category, offer: &Offer) -> Option<Option<u16>> {
+    /// The watch a listing competes in, if it should be shown at all.
+    fn watch(&self, category: Category, offer: &Offer) -> Option<Watch> {
+        if self.blocked.contains(&offer.url) {
+            return None;
+        }
         match category {
             Category::Gpu => Some(None),
-            Category::Ram => offer
-                .ram_gb
-                .filter(|capacity| self.ram_watches.contains(capacity))
-                .map(Some),
+            Category::Ram => {
+                let capacity = offer
+                    .ram_gb
+                    .filter(|capacity| self.ram_watches.contains(capacity))?;
+                Some(Some((capacity, RamTier::from_title(&offer.title)?)))
+            }
         }
     }
 
@@ -198,16 +213,16 @@ impl<'a> BestListings<'a> {
                 continue;
             };
             for offer in snapshot.offers_from(retailer) {
-                let Some(capacity) = self.capacity(category, offer) else {
+                let Some(watch) = self.watch(category, offer) else {
                     continue;
                 };
-                if self.amazon.contains_key(&capacity) {
+                if self.amazon.contains_key(&watch) {
                     continue;
                 }
                 if let Observation::Priced { cents, delivered } = observe(offer, rate) {
                     rank_listing(
                         &mut cached,
-                        capacity,
+                        watch,
                         offer,
                         cents,
                         delivered,
@@ -221,16 +236,16 @@ impl<'a> BestListings<'a> {
     }
 }
 
-fn watch_label(capacity: Option<u16>) -> String {
-    match capacity {
-        Some(capacity) => format!("{capacity} GB DDR5"),
+fn watch_label(watch: Watch) -> String {
+    match watch {
+        Some((capacity, tier)) => format!("{capacity} GB DDR5 · {}", tier.label()),
         None => Category::Gpu.label().into(),
     }
 }
 
 fn rank_listing<'a>(
     ranking: &mut RankedListings<'a>,
-    capacity: Option<u16>,
+    watch: Watch,
     offer: &'a Offer,
     cents: u64,
     delivered: bool,
@@ -238,14 +253,14 @@ fn rank_listing<'a>(
     cached_at: Option<u64>,
 ) {
     if ranking
-        .get(&capacity)
+        .get(&watch)
         .is_none_or(|(old, _)| (cents, !delivered) < (old.cents, !old.delivered))
     {
         ranking.insert(
-            capacity,
+            watch,
             (
                 Deal {
-                    watch: watch_label(capacity),
+                    watch: watch_label(watch),
                     title: &offer.title,
                     url: &offer.url,
                     retailer: offer.retailer.label(),
@@ -269,13 +284,13 @@ fn consider_listing<'a>(
 ) -> Observation {
     let observation = observe(offer, rate);
     if let Observation::Priced { cents, delivered } = observation {
-        let Some(capacity) = best.capacity(category, offer) else {
+        let Some(watch) = best.watch(category, offer) else {
             return Observation::AboveOrUnavailable;
         };
         for ranking in std::iter::once(&mut best.all)
             .chain(offer.retailer.is_amazon().then_some(&mut best.amazon))
         {
-            rank_listing(ranking, capacity, offer, cents, delivered, target, None);
+            rank_listing(ranking, watch, offer, cents, delivered, target, None);
         }
     }
     target.map_or(Observation::AboveOrUnavailable, |target| {
@@ -356,7 +371,10 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
     }
     let mut sent = 0;
     let mut notification_error = None;
-    let mut best = BestListings::new(&thresholds);
+    let blocked_path =
+        price_path.with_file_name(format!("discord-{}.blocked.json", bot.channel_id()));
+    let blocked = read_json(&blocked_path)?.unwrap_or_default();
+    let mut best = BestListings::new(&thresholds, blocked);
     for (category, _, catalog) in &catalogs {
         for offer in &catalog.offers {
             let key = format!("{}:{}", category.label(), offer.history_key());

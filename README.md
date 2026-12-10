@@ -32,6 +32,21 @@ The launcher runs the watcher and connects to Discord for presence, slash comman
 
 Priced Amazon listings count as in stock unless Amazon explicitly marks them unavailable. The watcher converts GBP item prices to estimated euros using the latest available ECB reference rate and caches the rate alongside price history. RAM capacities refer to the full kit. The watcher excludes laptop SO-DIMMs from all stores, including cached Amazon comparisons. [ECB reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
 
+## RAM tiers
+
+RAM is split by how well it suits a Ryzen build, and each capacity is compared and alerted per tier.
+
+| Tier | Speed | CAS latency |
+|---|---|---|
+| Good | 6000 MT/s or faster | CL36 or lower |
+| Mid | 5600 MT/s or faster | CL40 or lower |
+
+Other RAM is hidden, including listings whose title leaves out the speed or CL. Both tiers use the price target for their capacity.
+
+## Fake listings
+
+Each alert has a **Fake** button. Pressing it hides that listing from alerts, `/deals` and **Current Best** from the next scan on. Press **Undo** on the same message to bring it back. The buttons work while the Gateway launcher is running. Blocked links are saved per channel in `discord-<channel ID>.blocked.json`, next to the price history.
+
 ## Discord price alerts
 
 Default targets are strictly below €850 for an RX 9070 XT, €150 for a 16 GB kit, €300 for a 32 GB kit, and €600 for a 64 GB kit. Edit `${XDG_CONFIG_HOME:-$HOME/.config}/ram-gpu-watch/alerts.json` to override them. RAM keys are total kit capacities in GB and values are whole euro amounts. Omit a RAM size from the map to disable its alerts, or set the GPU target to `null` to disable GPU alerts.
