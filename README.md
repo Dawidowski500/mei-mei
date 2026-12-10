@@ -1,17 +1,32 @@
-# RAM & GPU Watch
+# Mei Mei · RAM & GPU Watch
 
-A Discord bot for desktop DDR5 RAM and Radeon RX 9070 XT listings from Paradigit, MemoryC, Caseking, Amazon Ireland, Amazon Germany, Amazon UK, Elara, Overclockers UK, Scan UK, and CeX Ireland.
+A Discord bot that watches Irish prices for **desktop DDR5 RAM** and the **Radeon RX 9070 XT**, and tells you when something drops below your target.
 
-## Pull request checks
+- **Price dashboard:** one message that stays up to date, with Amazon and other stores listed separately
+- **Deal alerts:** a card in your channel when a price beats your target
+- **Only decent RAM:** kits are rated Good or Mid for Ryzen, and slower ones are hidden
+- **Fake button:** hide a bad listing so you don't see it again
 
-GitHub Actions runs **Test Mei Mei** when a pull request opens or changes. It checks Rust formatting, lint, tests and the release build, then verifies that the Python Discord launcher and its dependencies can be imported. The checks run without a bot token or live Discord and retailer calls. Results appear in the pull request’s **Checks** tab.
+## Quick start
 
-**Check .env and .gitignore** fails if a pull request adds or modifies `.env` or `.env.*` in any directory. It allows removing those files and warns when any `.gitignore` changes so the diff can be reviewed. The check logs filenames only.
+You need [Rust](https://rustup.rs), Python 3, and Linux or macOS.
 
-## Run the Discord bot
+### 1. Create the Discord bot
 
-1. Create a Discord application with a bot user and install it in your server with the `bot` scope. Allow **View Channel**, **Send Messages**, and **Embed Links** in the alerts channel. [Discord bot setup](https://docs.discord.com/developers/quick-start/getting-started)
-2. Turn on Discord Developer Mode, right-click your alert channel, and choose **Copy Channel ID**. Put the channel ID and bot token in a local `.env` file as `DISCORD_CHANNEL_ID` and `DISCORD_BOT_TOKEN`. [Discord channel ID guide](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID)
+1. Create an application with a bot user and invite it to your server with the `bot` and `applications.commands` scopes. ([Discord guide](https://docs.discord.com/developers/quick-start/getting-started))
+2. In your alerts channel, give it **View Channel**, **Send Messages** and **Embed Links**.
+3. Turn on Developer Mode in Discord, then right-click the channel and choose **Copy Channel ID**. ([How to find IDs](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID))
+
+### 2. Add your settings
+
+Create a `.env` file in the project folder. It is ignored by Git, so keep your token there.
+
+```sh
+DISCORD_BOT_TOKEN=your-bot-token
+DISCORD_CHANNEL_ID=your-channel-id
+```
+
+### 3. Install and run
 
 ```sh
 cargo build --release --locked
@@ -20,36 +35,79 @@ python3 -m venv .venv
 (set -a; . ./.env && .venv/bin/python discord_gateway.py)
 ```
 
-The launcher runs the watcher and connects to Discord for presence, slash commands, and embeds. It scans at startup and every 15 minutes by default. It checks up to three catalog pages per category, with one page per category at Scan. Each Amazon storefront gets one GPU search and five RAM searches (general, 8 GB, 16 GB, 32 GB and 64 GB), one page each and two seconds apart. Pass `--interval 10` or `--pages 5` to change the polling interval or catalog depth. Run `cargo run --release -- --check` with the same environment variables for a single alert check.
+The bot scans straight away, then every 15 minutes. The dashboard appears after the first scan.
 
-## Prices and Irish delivery
+### Updating
 
-- Paradigit delivered prices add €9.95 per single-item order. [Paradigit shipping policy](https://www.paradigit.ie/customer-service/order-delivery/shipping-methods/)
-- MemoryC delivered prices use the Irish shipping charge shown on each listing, including free shipping when explicitly shown. [MemoryC Irish catalog](https://www.memoryc.ie/computer-memory/ddr5/c-251?fc=IE)
-- Elara delivered prices include €5.95 shipping below €250 and free shipping above €250. A listing at exactly €250 shows **Checkout**. [Elara delivery policy](https://www.elara.ie/delivery.aspx)
-- CeX Ireland listings are labelled **CeX IE (used)**. The watcher uses the Desktop DDR5 category for RAM and searches for `9070xt` for the GPU. It checks stock available for online delivery and adds €4.95 for single-item orders under €100. Orders of €100 or more qualify for free delivery. [CeX Desktop DDR5](https://ie.webuy.com/search/?categoryIds=1086&categoryName=Memory+-+Desktop+DDR5&sortBy=prod_cex_ie_price_asc) · [CeX RX 9070 XT search](https://ie.webuy.com/search?stext=9070xt) · [CeX Ireland delivery fees](https://ie.support.webuy.com/support/solutions/articles/80000944225-what-are-your-delivery-fees)
-- Amazon, Caseking, Overclockers UK, and Scan UK show **Checkout** for the Irish delivered total. Set your Republic of Ireland address in the browser to verify eligibility, shipping, VAT and any import charges. Amazon UK, Overclockers UK, and Scan UK list prices in GBP. The Scan catalog excludes refurbished listings and bundles. [Amazon UK import charges](https://digprjsurvey.amazon.co.uk/csad/help/node/G8VRJ7Y8Z3T5WPV3) · [Caseking delivery costs](https://www.caseking.de/en/cp/shipping_costs/cp_000014.html) · [Overclockers UK delivery](https://help.overclockers.co.uk/hc/en-gb/articles/25405437428125-Do-you-deliver-to-Ireland) · [Scan UK delivery](https://www.scan.co.uk/help/orders/delivery/delivery-europe)
+Stop the bot, then:
 
-Priced Amazon listings count as in stock unless Amazon explicitly marks them unavailable. The watcher converts GBP item prices to estimated euros using the latest available ECB reference rate and caches the rate alongside price history. RAM capacities refer to the full kit. The watcher excludes laptop SO-DIMMs from all stores, including cached Amazon comparisons. [ECB reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
+```sh
+git pull
+cargo build --release --locked
+(set -a; . ./.env && .venv/bin/python discord_gateway.py)
+```
+
+## Using it in Discord
+
+### Dashboard
+
+The bot keeps one **Price Dashboard** message in your channel and edits it after each scan. It shows the cheapest in-stock listing in each group:
+
+| Section | What's in it |
+|---|---|
+| 📦 Amazon | RAM from Amazon Ireland, Germany and the UK |
+| 🏬 Other stores | RAM from every other store |
+| 🎮 GPU | RX 9070 XT, Amazon next to other stores |
+
+| Symbol | Meaning |
+|---|---|
+| 🟢 | Good RAM |
+| 🟡 | Mid RAM |
+| ✅ | Under your target |
+| ≈ | Converted from pounds |
+
+If an Amazon check fails, the dashboard says so, and may show an earlier price with the time it was seen.
+
+### Alerts
+
+When an in-stock listing is below your target, the bot posts a card with the price, the store and how far under target it is.
+
+- **Open listing** takes you to the product.
+- **Fake** hides that listing from alerts, `/deals` and the dashboard from the next scan. Press **Undo** on the same card to bring it back.
+
+A listing alerts once. It can alert again after its price goes back up to the target or it goes out of stock.
+
+### Commands
+
+Replies are only visible to you, and the commands work in the alerts channel.
+
+| Command | Shows |
+|---|---|
+| `/current-best` | The dashboard |
+| `/deals` | The cheapest listing under each of your targets |
+| `/status` | When the last scan ran, whether it worked, and your targets |
 
 ## RAM tiers
 
-RAM is split by how well it suits a Ryzen build, and each capacity is compared and alerted per tier.
+| Tier | Speed | CAS latency | Example |
+|---|---|---|---|
+| 🟢 Good | 6000 MT/s or faster | CL36 or lower | 6000 CL30 |
+| 🟡 Mid | 5600 MT/s or faster | CL40 or lower | 5600 CL40 |
 
-| Tier | Speed | CAS latency |
-|---|---|---|
-| Good | 6000 MT/s or faster | CL36 or lower |
-| Mid | 5600 MT/s or faster | CL40 or lower |
+Everything else is hidden, **including listings whose title doesn't state both speed and CL**. Laptop (SO-DIMM) memory is always excluded. Sizes are for the whole kit, so 2×16 GB counts as 32 GB.
 
-Other RAM is hidden, including listings whose title leaves out the speed or CL. Both tiers use the price target for their capacity.
+## Price targets
 
-## Fake listings
+An alert fires when a price is **below** the target. The defaults are:
 
-Each alert has a **Fake** button. Pressing it hides that listing from alerts, `/deals` and the dashboard from the next scan on. Press **Undo** on the same message to bring it back. The buttons work while the Gateway launcher is running. Blocked links are saved per channel in `discord-<channel ID>.blocked.json`, next to the price history.
+| Item | Target |
+|---|---|
+| RX 9070 XT | €850 |
+| 16 GB RAM | €150 |
+| 32 GB RAM | €300 |
+| 64 GB RAM | €600 |
 
-## Discord price alerts
-
-Default targets are strictly below €850 for an RX 9070 XT, €150 for a 16 GB kit, €300 for a 32 GB kit, and €600 for a 64 GB kit. Edit `${XDG_CONFIG_HOME:-$HOME/.config}/ram-gpu-watch/alerts.json` to override them. RAM keys are total kit capacities in GB and values are whole euro amounts. Omit a RAM size from the map to disable its alerts, or set the GPU target to `null` to disable GPU alerts.
+To change them, create `~/.config/ram-gpu-watch/alerts.json` (or under `$XDG_CONFIG_HOME` if you set it):
 
 ```json
 {
@@ -58,16 +116,69 @@ Default targets are strictly below €850 for an RX 9070 XT, €150 for a 16 GB 
 }
 ```
 
-**Deal** uses the delivered price where available. **Check checkout** uses the item price when Irish shipping or charges are unknown. The bot alerts on in-stock listings and follows the watcher's existing stock assumption for priced Amazon listings. A listing alerts again after a later check puts it at or above the target or reports it as out of stock. Failed Discord posts are retried on subsequent checks. A failed storefront check preserves the existing alert history. The bot keeps its alert history per channel.
+- Use whole euros. Good and Mid RAM share the target for their size.
+- Leave a RAM size out to turn off its alerts.
+- Set `gpu_under_eur` to `null` to turn off GPU alerts.
 
-## Slash commands and dashboard
+## Stores and delivery
 
-- `/status` shows the last scan time, check results, and alert thresholds.
-- `/deals` shows the lowest qualifying price found for each target in the last scan, including listings already posted as alerts.
-- `/current-best` and the **Price Dashboard** show the cheapest in-stock Good and Mid RAM per size, with Amazon Ireland, Germany and the UK listed separately from all other stores. The RX 9070 XT has its own section comparing the two. A ✅ marks a price under its alert target. Prices use delivery costs where known, so some may cost more at checkout. Priced Amazon listings use the same stock rules as alerts.
+Where the delivery cost to Ireland is known, it's included in the price. Otherwise the alert says **check delivery at checkout**.
 
-The dashboard lists failed Amazon checks. When a watch has no fresh Amazon result, a saved listing from a failed storefront can appear with its last-check time. Cached prices stay outside alert decisions.
+| Store | Delivery in price? | Details |
+|---|---|---|
+| Paradigit | Yes, €9.95 | [Shipping policy](https://www.paradigit.ie/customer-service/order-delivery/shipping-methods/) |
+| MemoryC | Yes, as shown on the listing | [Irish catalog](https://www.memoryc.ie/computer-memory/ddr5/c-251?fc=IE) |
+| Elara | Yes, €5.95 under €250 and free over (unknown at exactly €250) | [Delivery policy](https://www.elara.ie/delivery.aspx) |
+| CeX Ireland (used) | Yes, €4.95 under €100 and free from €100 | [Delivery fees](https://ie.support.webuy.com/support/solutions/articles/80000944225-what-are-your-delivery-fees) |
+| Amazon IE, DE, UK | No | [Amazon UK import charges](https://digprjsurvey.amazon.co.uk/csad/help/node/G8VRJ7Y8Z3T5WPV3) |
+| Caseking | No | [Delivery costs](https://www.caseking.de/en/cp/shipping_costs/cp_000014.html) |
+| Overclockers UK | No | [Delivery to Ireland](https://help.overclockers.co.uk/hc/en-gb/articles/25405437428125-Do-you-deliver-to-Ireland) |
+| Scan UK | No | [Delivery to Europe](https://www.scan.co.uk/help/orders/delivery/delivery-europe) |
 
-The commands reply privately in the alerts channel. If Discord blocks command registration, check that the app is installed in your server with the `applications.commands` scope. [Discord application commands](https://docs.discord.com/developers/interactions/application-commands#authorizing-your-application)
+For stores marked **No**, enter your Irish address at checkout to confirm they deliver and to see shipping, VAT and any import charges.
 
-The Gateway launcher keeps one **Price Dashboard** message in the alerts channel and edits it after each scan, every 15 minutes by default. It remembers the message across restarts and replaces it after the next scan if deleted. Give the bot **Embed Links** in the alerts channel, which the dashboard and alert cards need. [Discord permissions](https://docs.discord.com/developers/topics/permissions)
+UK prices are converted to euros with the latest [ECB reference rate](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html), so treat them as estimates.
+
+## Options
+
+Add these to the launch command, for example `.venv/bin/python discord_gateway.py --interval 10`.
+
+| Option | Default | What it does |
+|---|---|---|
+| `--interval <minutes>` | 15 | Time between scans |
+| `--pages <number>` | 3 | Most catalog pages to read per category at each store |
+
+Scan UK always reads one page. Amazon runs fixed searches: one for the GPU and five for RAM (general, 8, 16, 32 and 64 GB).
+
+To run a single check without the Discord launcher:
+
+```sh
+(set -a; . ./.env && cargo run --release -- --check)
+```
+
+## Troubleshooting
+
+| Message or problem | What to do |
+|---|---|
+| `Amazon search results unavailable` | Amazon probably blocked that request. It's retried on the next scan. If it keeps happening, the page layout may have changed. |
+| `Partial refresh` | The first page loaded but a later one didn't. The results that did load are still used. |
+| Slash commands don't appear | Check the bot was invited with the `applications.commands` scope. |
+| No dashboard or alerts | Check the bot has **View Channel**, **Send Messages** and **Embed Links**. |
+| Buttons don't respond | Make sure `discord_gateway.py` is running. |
+
+## Where data is saved
+
+Price history, alert history and hidden listings are kept in `~/.local/state/ram-gpu-watch/` (or under `$XDG_STATE_HOME`). Alert history and hidden listings are separate for each channel.
+
+## Development
+
+The Rust program in `src/` scans stores and posts alerts. `discord_gateway.py` runs it and handles the dashboard, commands and buttons.
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+.venv/bin/python -m unittest discover -s tests
+```
+
+GitHub Actions runs these checks, plus a release build, on every pull request. It also fails any pull request that adds or changes a `.env` file, and warns when `.gitignore` changes. None of the checks need a bot token or contact live stores.
