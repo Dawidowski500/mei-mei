@@ -13,23 +13,30 @@ fn alerts_include_price_basis_original_link_and_disable_mentions() {
         shipping: None,
         ram_gb: Some(16),
     };
-    let checkout = payload(&offer, 23499, false);
-    let text = checkout["content"].as_str().unwrap();
-    assert!(text.contains("Check checkout · Amazon UK · ≈€234.99 item price"));
-    assert!(text.ends_with("<https://www.amazon.co.uk/dp/B0DSWJL78F>"));
+    let checkout = payload(&offer, 23499, false, Some(30000));
+    let card = &checkout["embeds"][0];
+    assert_eq!(card["title"], "🎮 RX 9070 XT · ≈€234.99");
+    assert_eq!(card["url"], offer.url);
+    let text = card["description"].as_str().unwrap();
+    assert!(text.contains("**Amazon UK** · check delivery at checkout"));
+    assert!(text.ends_with("€65.01 under your €300.00 target"));
     assert_eq!(checkout["allowed_mentions"]["parse"], json!([]));
+    let buttons = &checkout["components"][0]["components"];
+    assert_eq!(buttons[0]["url"], offer.url);
+    assert_eq!(buttons[1]["custom_id"], "fake");
+
+    let ram = Offer {
+        title: "Test DDR5 6000MHz CL30".into(),
+        retailer: Retailer::Elara,
+        ..offer
+    };
+    let card = &payload(&ram, 23499, true, None)["embeds"][0];
+    assert_eq!(card["title"], "🟢 16 GB Good RAM · €234.99");
     assert!(
-        payload(
-            &Offer {
-                retailer: Retailer::Elara,
-                ..offer
-            },
-            23499,
-            true
-        )["content"]
+        card["description"]
             .as_str()
             .unwrap()
-            .contains("Deal · Elara · €234.99 delivered")
+            .ends_with("**Elara** · delivered")
     );
 }
 

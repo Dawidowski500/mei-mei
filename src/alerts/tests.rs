@@ -90,6 +90,7 @@ fn current_best_includes_amazon_above_the_alert_target_and_excludes_unavailable_
         );
     }
     assert_eq!(best.all[&None].0.retailer, "Paradigit");
+    assert_eq!(best.other[&None].0.retailer, "Paradigit");
     let (deal, limit) = &best.amazon[&None];
     assert_eq!(deal.retailer, "Amazon IE");
     assert_eq!(deal.cents, 86_000);
@@ -263,6 +264,7 @@ fn scan_report_matches_the_shape_the_discord_launcher_reads() {
         deals: vec![&deal],
         current_best: vec![&deal],
         amazon_best: vec![],
+        other_best: vec![&deal],
         amazon_failed: vec![],
         amazon_uk_rate_missing: false,
         comparison_watches: vec!["RX 9070 XT".into()],

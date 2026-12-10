@@ -49,8 +49,10 @@ def set_blocked(path, url, blocked):
     save_json(path, sorted(urls))
 
 
-def fake_view(discord, blocked):
+def fake_view(discord, blocked, url):
     view = discord.ui.View(timeout=None)
+    if len(url) <= 512:
+        view.add_item(discord.ui.Button(label="Open listing", url=url))
     if blocked:
         button = discord.ui.Button(label="Marked fake · Undo", custom_id="unfake", style=discord.ButtonStyle.secondary)
     else:
@@ -67,7 +69,9 @@ async def handle_button(interaction, discord, channel_id, path):
     if action not in ("fake", "unfake") or interaction.channel_id != channel_id:
         return
     blocked = action == "fake"
-    url = alert_url(interaction.message.content)
+    message = interaction.message
+    # Alerts posted before the card layout keep their link in the text.
+    url = message.embeds[0].url if message.embeds else alert_url(message.content)
     try:
         if url is None:
             raise ValueError("the alert has no listing link")
@@ -76,7 +80,7 @@ async def handle_button(interaction, discord, channel_id, path):
         print(f"Could not update blocked listings: {error}", file=sys.stderr, flush=True)
         await interaction.response.send_message("Couldn’t save that. Check the bot log.", ephemeral=True)
         return
-    await interaction.response.edit_message(view=fake_view(discord, blocked))
+    await interaction.response.edit_message(view=fake_view(discord, blocked, url))
 
 
 def scan_status(report):
@@ -147,56 +151,74 @@ def markdown_link(label, url):
     return f"[{label}]({url})"
 
 
-def comparison_line(label, deal):
-    if deal is None:
-        return f"**{label}** · No in-stock listing found"
-    price, basis, title, url = listing_text(deal)
-    retailer = markdown_link(deal["retailer"], url)
-    cached = ""
+def price_text(deal, target_eur):
+    """A compact price with a linked store name, ticked when it beats the target."""
+    euros = (deal["cents"] + 50) // 100
+    estimate = "≈" if deal["estimated"] else ""
+    store = deal["retailer"].removeprefix("Amazon ")
+    text = f"**{estimate}€{euros:,}** {markdown_link(store, deal['url'])}"
     if deal.get("cached_at") is not None:
-        cached = f" · cached <t:{deal['cached_at']}:R>"
-    return f"**{label}** · **{price}** · {retailer} · {basis}{cached}\n{title}"
+        text += f" (from <t:{deal['cached_at']}:R>)"
+    elif target_eur and deal["cents"] < target_eur * 100:
+        text += " ✅"
+    return text
 
 
-def current_best_embed(discord, report):
-    current = discord.Embed(title="Current Best", color=0x16877A)
-    if report is None:
-        current.description = "Waiting for the first price scan."
-        return current
-
-    current.description = f"In-stock listings from the last scan <t:{report['checked_at']}:R>."
-    all_stores = {deal["watch"]: deal for deal in report.get("current_best", [])}
-    amazon = {deal["watch"]: deal for deal in report.get("amazon_best", [])}
-    watches = report.get("comparison_watches", list(all_stores))
-    if "amazon_best" not in report:
-        current.description += "\nThis scan is from an older watcher build. Rebuild and restart it for Amazon comparisons."
-    elif report.get("amazon_failed"):
-        current.description += "\nAmazon checks that failed: " + ", ".join(report["amazon_failed"])
-    if report.get("amazon_uk_rate_missing"):
-        current.description += "\nAmazon UK prices couldn’t be compared because the GBP exchange rate was unavailable."
+def store_section(heading, deals, watches, targets):
+    by_watch = {deal["watch"]: deal for deal in deals}
+    sizes = {}
     for watch in watches:
-        rows = [comparison_line("All stores", all_stores.get(watch))]
-        if "amazon_best" in report:
-            rows.append(comparison_line("Amazon", amazon.get(watch)))
-        value = "\n".join(rows)
-        if len(current.fields) == 25 or len(current) + len(watch) + len(value) > 5800:
-            current.set_footer(text="Additional watch sizes were omitted to fit the embed.")
-            break
-        current.add_field(name=watch, value=value, inline=False)
-    return current
+        size, separator, tier = watch.partition(" DDR5 · ")
+        if separator:
+            sizes.setdefault(size, []).append((tier, watch))
+    lines = [f"### {heading}"]
+    for size, tiers in sizes.items():
+        target = targets["ram_under_eur"].get(size.removesuffix(" GB"))
+        prices = [
+            f"{'🟢' if tier == 'Good' else '🟡'} {price_text(by_watch[watch], target)}"
+            for tier, watch in tiers
+            if watch in by_watch
+        ]
+        if prices:
+            lines.append(f"**{size}**  " + "  ·  ".join(prices))
+    gpu = by_watch.get("RX 9070 XT")
+    if gpu:
+        lines.append(f"**9070 XT**  {price_text(gpu, targets.get('gpu_under_eur'))}")
+    if len(lines) == 1:
+        lines.append("Nothing in stock found.")
+    return "\n".join(lines)
 
 
-def panel_embeds(discord, report):
-    current = current_best_embed(discord, report)
-    status = discord.Embed(title="Bot Status", color=0x3273D5)
+def dashboard_embed(discord, report):
+    embed = discord.Embed(title="Price Dashboard", color=0x16877A)
     if report is None:
-        status.description = "Watcher started. The first scan is in progress."
-        return {"current_best": current, "status": status}
-    status.description, limits = scan_status(report)
-    status.add_field(name="Alert targets", value=limits[:1024], inline=False)
-    if report["partial"] or report["failed"] or report["notification_failed"]:
-        status.color = 0xD78614
-    return {"current_best": current, "status": status}
+        embed.description = "Waiting for the first price scan."
+        return embed
+    if "other_best" not in report:
+        embed.description = "Rebuild and restart the watcher to fill the dashboard."
+        return embed
+
+    watches = report["comparison_watches"]
+    sections = [
+        store_section("📦 Amazon", report["amazon_best"], watches, report["targets"]),
+        store_section("🏬 Other stores", report["other_best"], watches, report["targets"]),
+    ]
+    notes = [f"Updated <t:{report['checked_at']}:R>"]
+    if report["failed"] or report["partial"]:
+        embed.color = 0xD78614
+        notes[0] += f" · ⚠️ {report['failed']} checks failed, {report['partial']} partial"
+    else:
+        notes[0] += " · all stores OK"
+    if report["amazon_failed"]:
+        notes.append("Amazon checks that failed: " + ", ".join(report["amazon_failed"]))
+    if report["amazon_uk_rate_missing"]:
+        notes.append("Amazon UK is missing because the GBP exchange rate was unavailable.")
+    if report["notification_failed"]:
+        embed.color = 0xD78614
+        notes.append("⚠️ Some alerts couldn’t be posted.")
+    embed.description = "\n".join(["\n".join(sections), "", *notes])[:4096]
+    embed.set_footer(text="🟢 Good RAM · 🟡 Mid RAM · ✅ under your target · delivery may be extra")
+    return embed
 
 
 def save_json(path, value):
@@ -229,12 +251,22 @@ async def update_panel(channel, discord, embed, ids, key, path):
     save_json(path, ids)
 
 
+async def remove_old_panels(channel, discord, ids, path):
+    """Delete the two panels that the dashboard replaced."""
+    for key in ("current_best", "status"):
+        if key in ids:
+            with suppress(discord.NotFound):
+                await channel.get_partial_message(ids[key]).delete()
+            del ids[key]
+            save_json(path, ids)
+
+
 async def watch_panels(client, discord, scan, path):
     await client.wait_until_ready()
     try:
         ids = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(ids, dict) or any(type(value) is not int or value <= 0 for value in ids.values()):
-            raise ValueError("expected two Discord message IDs")
+            raise ValueError("expected Discord message IDs")
     except FileNotFoundError:
         ids = {}
     except (OSError, ValueError) as error:
@@ -247,8 +279,9 @@ async def watch_panels(client, discord, scan, path):
             report = read_scan(scan)
             if report != last_report:
                 await client.wait_until_ready()
-                for key, embed in panel_embeds(discord, report).items():
-                    await update_panel(client.alert_channel, discord, embed, ids, key, path)
+                embed = dashboard_embed(discord, report)
+                await update_panel(client.alert_channel, discord, embed, ids, "dashboard", path)
+                await remove_old_panels(client.alert_channel, discord, ids, path)
                 last_report = report
         except (discord.HTTPException, OSError, ValueError) as error:
             print(f"Could not update Discord panels: {error}", file=sys.stderr, flush=True)
@@ -265,7 +298,7 @@ async def run(token, channel_id, args):
     definitions = {
         "status": "Show the last price scan and alert targets",
         "deals": "Show the best qualifying listings from the last scan",
-        "current-best": "Compare the cheapest in-stock prices across all stores and Amazon",
+        "current-best": "Show the cheapest in-stock prices at Amazon and at other stores",
     }
     path = scan_path(channel_id)
     panels_path = path.with_name(f"discord-{channel_id}.panels.json")
@@ -285,7 +318,7 @@ async def run(token, channel_id, args):
                     content = f"Use this command in <#{channel_id}>."
                 elif command == "current-best":
                     try:
-                        embed = current_best_embed(discord, read_scan(path))
+                        embed = dashboard_embed(discord, read_scan(path))
                         content = None
                     except (OSError, ValueError):
                         content = "The last scan summary couldn’t be read."
