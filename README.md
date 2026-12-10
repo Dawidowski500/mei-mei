@@ -182,4 +182,4 @@ cargo test --locked
 pipx run ruff==0.17.6 check .
 ```
 
-GitHub Actions runs these checks, plus a release build, on every pull request. It also fails any pull request that adds or changes a `.env` file, and warns when `.gitignore` changes. None of the checks need a bot token or contact live stores.
+GitHub Actions runs these checks, plus a release build, on every pull request. It also formats the code and applies safe Python lint fixes, committing them to the PR branch, so pull before pushing more work. It also fails any pull request that adds or changes a `.env` file, and warns when `.gitignore` changes. None of the checks need a bot token or contact live stores.
