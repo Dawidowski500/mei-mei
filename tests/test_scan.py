@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from meimei.models import Availability, Category, Offer, RamTier, Retailer
-from meimei.scan import ranking, scanner, state
+from meimei.scan import fakes, ranking, scanner, state
 from meimei.scan.targets import Thresholds
 from meimei.stores import fx
 from meimei.stores.fetch import Catalog
@@ -180,9 +180,13 @@ class FakePoster:
 
     def __init__(self):
         self.sent = []
+        self.deleted = []
 
     def notify(self, offer, cents, delivered, target):
         self.sent.append((offer.url, cents, target))
+
+    def delete_message(self, message_id):
+        self.deleted.append(message_id)
 
 
 class ScanTests(unittest.TestCase):
@@ -210,6 +214,53 @@ class ScanTests(unittest.TestCase):
             self.assertEqual(json.loads((saved / "discord-1.json").read_text()), ["RX 9070 XT:1"])
             self.assertEqual(state.load(saved / "prices.json")[GPU].history["1"]["low"], 70_995)
         self.assertEqual(poster.sent, [(gpu.url, 70_995, 85_000)])
+
+    def test_fake_alert_is_deleted_after_the_next_scan_updates(self):
+        gpu = offer(Retailer.PARADIGIT, 70_000, title="Radeon RX 9070 XT")
+
+        def stores(pages):
+            yield GPU, Retailer.PARADIGIT, Catalog([gpu])
+
+        poster = FakePoster()
+        with TemporaryDirectory() as directory:
+            environment = {"XDG_STATE_HOME": directory, "XDG_CONFIG_HOME": directory}
+            with patch.dict(os.environ, environment):
+                blocked_path = Path(directory) / "ram-gpu-watch" / "discord-1.blocked.json"
+                fakes.set_fake(blocked_path, gpu.url, 123, True)
+                with (
+                    patch.object(scanner, "fetch_all", stores),
+                    patch.object(scanner.fx, "fetch", side_effect=OSError("offline")),
+                ):
+                    scanner.check(3, poster)
+                blocked, pending = fakes.read(blocked_path)
+        self.assertEqual(blocked, {gpu.url})
+        self.assertEqual(pending, {})
+        self.assertEqual(poster.deleted, [123])
+
+    def test_fake_marked_during_a_scan_waits_for_the_following_scan(self):
+        gpu = offer(Retailer.PARADIGIT, 70_000, title="Radeon RX 9070 XT")
+        poster = FakePoster()
+        with TemporaryDirectory() as directory:
+            environment = {"XDG_STATE_HOME": directory, "XDG_CONFIG_HOME": directory}
+            with patch.dict(os.environ, environment):
+                blocked_path = Path(directory) / "ram-gpu-watch" / "discord-1.blocked.json"
+                marked = False
+
+                def stores(pages):
+                    nonlocal marked
+                    if not marked:
+                        fakes.set_fake(blocked_path, gpu.url, 123, True)
+                        marked = True
+                    yield GPU, Retailer.PARADIGIT, Catalog([gpu])
+
+                with (
+                    patch.object(scanner, "fetch_all", stores),
+                    patch.object(scanner.fx, "fetch", side_effect=OSError("offline")),
+                ):
+                    scanner.check(3, poster)
+                    self.assertEqual(poster.deleted, [])
+                    scanner.check(3, poster)
+        self.assertEqual(poster.deleted, [123])
 
 
 class StateTests(unittest.TestCase):

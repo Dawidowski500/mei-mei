@@ -106,3 +106,38 @@ class Poster:
             raise RuntimeError(
                 _ERRORS.get(status, f"Discord create-message request failed (HTTP {status})")
             )
+
+    def delete_message(self, message_id):
+        request = urllib.request.Request(
+            f"https://discord.com/api/v10/channels/{self.channel_id}/messages/{message_id}",
+            headers={
+                "Authorization": f"Bot {self._token}",
+                "User-Agent": _USER_AGENT,
+            },
+            method="DELETE",
+        )
+        try:
+            with self._opener.open(request, timeout=10) as response:
+                status, reply = response.status, b""
+        except urllib.error.HTTPError as error:
+            status, reply = error.code, error.read()
+        except OSError:
+            raise RuntimeError("could not reach the Discord API") from None
+        if status == 404:
+            return  # The message is already gone.
+        if status == 429:
+            wait = retry_delay(reply)
+            if wait is None:
+                raise RuntimeError(_RATE_LIMITED)
+            time.sleep(wait)
+            try:
+                with self._opener.open(request, timeout=10) as response:
+                    status = response.status
+            except urllib.error.HTTPError as error:
+                status = error.code
+            except OSError:
+                raise RuntimeError("could not reach the Discord API") from None
+            if status == 404:
+                return
+        if not 200 <= status < 300:
+            raise RuntimeError(f"Discord delete-message request failed (HTTP {status})")

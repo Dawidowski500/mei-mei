@@ -11,6 +11,7 @@ import discord
 
 from meimei.bot import buttons, cards, client, dashboard
 from meimei.models import Availability, Offer, Retailer
+from meimei.scan import fakes
 
 FIXTURE = Path(__file__).parent / "fixtures" / "scan_report.json"
 REPORT = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -91,7 +92,18 @@ class FakeListingTests(unittest.TestCase):
             buttons.set_blocked(path, "https://example.com/a", True)
             buttons.set_blocked(path, "https://example.com/b", True)
             buttons.set_blocked(path, "https://example.com/a", False)
-            self.assertEqual(json.loads(path.read_text()), ["https://example.com/b"])
+            blocked, pending = fakes.read(path)
+            self.assertEqual(blocked, {"https://example.com/b"})
+            self.assertEqual(pending, {})
+
+    def test_existing_blocked_url_lists_are_migrated(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "blocked.json"
+            path.write_text(json.dumps(["https://example.com/a"]))
+            buttons.set_blocked(path, "https://example.com/b", True)
+            blocked, pending = fakes.read(path)
+            self.assertEqual(blocked, {"https://example.com/a", "https://example.com/b"})
+            self.assertEqual(pending, {})
 
 
 class ButtonTests(unittest.IsolatedAsyncioTestCase):
@@ -101,17 +113,41 @@ class ButtonTests(unittest.IsolatedAsyncioTestCase):
             data={"custom_id": "fake"},
             channel_id=1,
             message=SimpleNamespace(
-                content="", embeds=[SimpleNamespace(url="https://example.com/ram")]
+                id=123,
+                content="",
+                embeds=[SimpleNamespace(url="https://example.com/ram")],
             ),
             response=SimpleNamespace(edit_message=AsyncMock()),
         )
         with TemporaryDirectory() as directory:
             path = Path(directory) / "blocked.json"
             await buttons.handle_button(interaction, 1, path)
-            self.assertEqual(json.loads(path.read_text()), ["https://example.com/ram"])
+            blocked, pending = fakes.read(path)
+            self.assertEqual(blocked, {"https://example.com/ram"})
+            self.assertEqual(set(pending), {123})
         view = interaction.response.edit_message.await_args.kwargs["view"]
         self.assertEqual(view.children[0].url, "https://example.com/ram")
         self.assertEqual(view.children[1].custom_id, "unfake")
+
+    async def test_unfake_cancels_the_queued_deletion(self):
+        interaction = SimpleNamespace(
+            type=discord.InteractionType.component,
+            data={"custom_id": "unfake"},
+            channel_id=1,
+            message=SimpleNamespace(
+                id=123,
+                content="",
+                embeds=[SimpleNamespace(url="https://example.com/ram")],
+            ),
+            response=SimpleNamespace(edit_message=AsyncMock()),
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "blocked.json"
+            fakes.set_fake(path, "https://example.com/ram", 123, True)
+            await buttons.handle_button(interaction, 1, path)
+            blocked, pending = fakes.read(path)
+            self.assertEqual(blocked, set())
+            self.assertEqual(pending, {})
 
 
 class AlertCardTests(unittest.TestCase):

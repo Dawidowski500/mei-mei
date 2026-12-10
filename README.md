@@ -5,7 +5,7 @@ A Discord bot that watches Irish prices for **desktop DDR5 RAM** and the **Radeo
 - **Price dashboard:** one message that stays up to date, with Amazon and other stores listed separately
 - **Deal alerts:** a card in your channel when a price beats your target
 - **Only decent RAM:** kits are rated Good or Mid for Ryzen, and slower ones are hidden
-- **Fake button:** hide a bad listing so you don't see it again
+- **Fake button:** hide a bad listing and delete its alert after the next scan
 
 ## Quick start
 
@@ -73,7 +73,7 @@ If an Amazon check fails, the dashboard says so, and may show an earlier price w
 When an in-stock listing is below your target, the bot posts a card with the price, the store and how far under target it is.
 
 - **Open listing** takes you to the product.
-- **Fake** hides that listing from alerts, `/deals` and the dashboard from the next scan. Press **Undo** on the same card to bring it back.
+- **Fake** hides that listing from alerts, `/deals` and the dashboard from the next scan, then deletes the announcement after that scan updates. Press **Undo** on the same card before the next scan to keep the announcement and restore the listing.
 
 A listing alerts once. It can alert again after its price goes back up to the target or it goes out of stock.
 

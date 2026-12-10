@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from ..models import Availability, Category, Retailer
 from ..stores import fx
 from ..stores.fetch import fetch
-from . import state
+from . import fakes, state
 from .files import locked, read_json, save_json, save_text, state_dir
 from .ranking import BestListings, record, scan_report
 from .targets import Thresholds
@@ -39,6 +39,7 @@ def check(pages, poster):
     directory = state_dir()
     channel = poster.channel_id
     with locked(directory / f"discord-{channel}.check.lock"):
+        scan_started_at = time.time_ns()
         thresholds = Thresholds.load()
         alert_path = directory / f"discord-{channel}.json"
         active = set(read_json(alert_path, []))
@@ -71,9 +72,9 @@ def check(pages, poster):
 
         sent = 0
         notification_error = None
-        best = BestListings(
-            thresholds, read_json(directory / f"discord-{channel}.blocked.json", [])
-        )
+        blocked_path = directory / f"discord-{channel}.blocked.json"
+        blocked_urls, _ = fakes.read(blocked_path)
+        best = BestListings(thresholds, blocked_urls)
         for category, _, catalog in catalogs:
             for offer in catalog.offers:
                 target = thresholds.target(category, offer)
@@ -133,6 +134,13 @@ def check(pages, poster):
                 state.update(price_path, category, retailer, catalog.offers, not catalog.warning)
             except (OSError, ValueError) as error:
                 log(f"Could not save {retailer.label} {category.label} prices: {error}")
+        for message_id in fakes.pending_before(blocked_path, scan_started_at):
+            try:
+                poster.delete_message(message_id)
+            except Exception as error:
+                log(f"Could not delete fake alert {message_id}: {error}")
+            else:
+                fakes.deleted(blocked_path, message_id)
         print(f"Alert check finished. {sent} notifications sent.", flush=True)
         if notification_error:
             raise notification_error

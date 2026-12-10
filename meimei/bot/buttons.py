@@ -4,7 +4,7 @@ import sys
 
 import discord
 
-from ..scan.files import read_json, save_json
+from ..scan import fakes
 
 
 def alert_url(content):
@@ -16,12 +16,7 @@ def alert_url(content):
 
 
 def set_blocked(path, url, blocked):
-    urls = set(read_json(path, []))
-    if blocked:
-        urls.add(url)
-    else:
-        urls.discard(url)
-    save_json(path, sorted(urls))
+    fakes.set_blocked(path, url, blocked)
 
 
 def fake_view(blocked, url):
@@ -52,7 +47,7 @@ async def handle_button(interaction, channel_id, path):
     try:
         if url is None:
             raise ValueError("the alert has no listing link")
-        set_blocked(path, url, blocked)
+        fakes.set_fake(path, url, message.id, blocked)
     except (OSError, ValueError, TypeError) as error:
         print(f"Could not update blocked listings: {error}", file=sys.stderr, flush=True)
         await interaction.response.send_message(
