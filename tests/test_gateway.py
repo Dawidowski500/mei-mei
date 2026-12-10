@@ -25,9 +25,10 @@ REPORT = json.loads(FIXTURE.read_text(encoding="utf-8"))
 class DashboardTests(unittest.TestCase):
     def test_amazon_and_other_stores_are_separate(self):
         text = gateway.dashboard_embed(discord, REPORT).description
-        amazon, other = text.split("### 🏬 Other stores")
-        self.assertIn("Nothing in stock found", amazon)
-        self.assertIn("**9070 XT**  **€850** [Paradigit](https://example.com/gpu) ✅", other)
+        amazon, rest = text.split("### 🏬 Other stores")
+        other, gpu = rest.split("### 🎮 GPU · RX 9070 XT")
+        self.assertNotIn("example.com/gpu", amazon + other)
+        self.assertIn("**Other stores**  **€850** [Paradigit](https://example.com/gpu) ✅", gpu)
 
     def test_ram_tiers_share_a_line_per_size(self):
         def deal(watch, cents, retailer):
@@ -42,7 +43,7 @@ class DashboardTests(unittest.TestCase):
         )
         self.assertEqual(
             text,
-            "### 📦 Amazon\n**32 GB**  🟢 **€439** [DE](https://example.com/ram)"
+            "### 📦 Amazon\n**RAM 32 GB**  🟢 **€439** [DE](https://example.com/ram)"
             "  ·  🟡 **€299** [IE](https://example.com/ram) ✅",
         )
 

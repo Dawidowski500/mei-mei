@@ -64,7 +64,7 @@ Default targets are strictly below €850 for an RX 9070 XT, €150 for a 16 GB 
 
 - `/status` shows the last scan time, check results, and alert thresholds.
 - `/deals` shows the lowest qualifying price found for each target in the last scan, including listings already posted as alerts.
-- `/current-best` and the **Price Dashboard** show the cheapest in-stock Good and Mid RAM per size, plus the RX 9070 XT, with Amazon Ireland, Germany and the UK listed separately from all other stores. A ✅ marks a price under its alert target. Prices use delivery costs where known, so some may cost more at checkout. Priced Amazon listings use the same stock rules as alerts.
+- `/current-best` and the **Price Dashboard** show the cheapest in-stock Good and Mid RAM per size, with Amazon Ireland, Germany and the UK listed separately from all other stores. The RX 9070 XT has its own section comparing the two. A ✅ marks a price under its alert target. Prices use delivery costs where known, so some may cost more at checkout. Priced Amazon listings use the same stock rules as alerts.
 
 The dashboard lists failed Amazon checks. When a watch has no fresh Amazon result, a saved listing from a failed storefront can appear with its last-check time. Cached prices stay outside alert decisions.
 
