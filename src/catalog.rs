@@ -1,14 +1,17 @@
-use std::{collections::BTreeMap, sync::LazyLock, time::Duration};
+use std::{collections::BTreeMap, sync::LazyLock, thread, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+
+use crate::RAM_CAPACITIES;
 
 mod amazon;
 mod cex;
 mod retailers;
 
 const PARADIGIT_DELIVERY: u64 = 995;
+const AMAZON_SEARCH_DELAY: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Retailer {
@@ -130,8 +133,12 @@ impl Retailer {
             .to_owned(),
             Self::AmazonIe | Self::AmazonDe | Self::AmazonUk => {
                 let query = match category {
-                    Category::Ram => "DDR5+RAM",
-                    Category::Gpu => "Radeon+RX+9070+XT",
+                    // Page 1 is the general search, followed by one search per capacity.
+                    Category::Ram => usize::from(page)
+                        .checked_sub(2)
+                        .and_then(|index| RAM_CAPACITIES.get(index))
+                        .map_or_else(|| "DDR5+RAM".to_owned(), |gb| format!("{gb}GB+DDR5+RAM")),
+                    Category::Gpu => "Radeon+RX+9070+XT".to_owned(),
                 };
                 format!("/s?k={query}&i=computers")
             }
@@ -304,12 +311,20 @@ pub fn fetch(retailer: Retailer, category: Category, pages: u8) -> Result<Catalo
         .into();
     let mut offers = BTreeMap::new();
     let mut warning = None;
-    let pages = if retailer.is_amazon() || retailer == Retailer::Scan {
+    let pages = if retailer.is_amazon() {
+        match category {
+            Category::Ram => 1 + RAM_CAPACITIES.len() as u8,
+            Category::Gpu => 1,
+        }
+    } else if retailer == Retailer::Scan {
         1
     } else {
         pages
     };
     for page in 1..=pages {
+        if retailer.is_amazon() && page > 1 {
+            thread::sleep(AMAZON_SEARCH_DELAY);
+        }
         let url = retailer.url(category, page);
         let batch = (|| {
             let response = if retailer == Retailer::CexIe {
