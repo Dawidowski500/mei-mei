@@ -19,7 +19,7 @@ struct Args {
     /// Minutes between refreshes
     #[arg(long, default_value_t = 15, value_parser = clap::value_parser!(u64).range(1..=1440))]
     interval: u64,
-    /// Maximum catalog pages per category per retailer (Amazon and Scan check one page)
+    /// Maximum catalog pages per category per retailer (Scan checks one; Amazon uses fixed searches)
     #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u8).range(1..=12))]
     pages: u8,
     /// Check once for deals and post alerts to Discord

@@ -41,3 +41,21 @@ fn ram_capacity_uses_kit_totals_and_keeps_ambiguous_sizes_unclassified() {
 fn rejects_a_blocked_page() {
     assert!(parse_page("<h1>Access denied</h1>", Category::Gpu).is_err());
 }
+
+#[test]
+fn amazon_searches_ram_generally_and_by_capacity() {
+    let queries: Vec<_> = (1..=5)
+        .map(|page| Retailer::AmazonDe.url(Category::Ram, page))
+        .collect();
+    assert_eq!(
+        queries,
+        [
+            "DDR5+RAM",
+            "8GB+DDR5+RAM",
+            "16GB+DDR5+RAM",
+            "32GB+DDR5+RAM",
+            "64GB+DDR5+RAM",
+        ]
+        .map(|query| format!("https://www.amazon.de/s?k={query}&i=computers"))
+    );
+}

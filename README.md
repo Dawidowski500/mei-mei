@@ -20,7 +20,7 @@ python3 -m venv .venv
 (set -a; . ./.env && .venv/bin/python discord_gateway.py)
 ```
 
-The launcher runs the watcher and connects to Discord for presence, slash commands, and embeds. It scans at startup and every 15 minutes by default. It checks up to three catalog pages per category, with one page per category at Scan and each Amazon storefront. Pass `--interval 10` or `--pages 5` to change the polling interval or catalog depth. Run `cargo run --release -- --check` with the same environment variables for a single alert check.
+The launcher runs the watcher and connects to Discord for presence, slash commands, and embeds. It scans at startup and every 15 minutes by default. It checks up to three catalog pages per category, with one page per category at Scan. Each Amazon storefront gets one GPU search and five RAM searches (general, 8 GB, 16 GB, 32 GB and 64 GB), one page each and two seconds apart. Pass `--interval 10` or `--pages 5` to change the polling interval or catalog depth. Run `cargo run --release -- --check` with the same environment variables for a single alert check.
 
 ## Prices and Irish delivery
 
