@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import discord
 
-from meimei import bot, buttons, dashboard, notify
+from meimei.bot import buttons, cards, client, dashboard
 from meimei.models import Availability, Offer, Retailer
 
 FIXTURE = Path(__file__).parent / "fixtures" / "scan_report.json"
@@ -125,7 +125,7 @@ class AlertCardTests(unittest.TestCase):
             retailer=Retailer.AMAZON_UK,
             ram_gb=16,
         )
-        message = notify.payload(offer, 23499, False, 30000)
+        message = cards.payload(offer, 23499, False, 30000)
         card = message["embeds"][0]
         self.assertEqual(card["title"], "🎮 RX 9070 XT · ≈€234.99")
         self.assertEqual(card["url"], offer.url)
@@ -137,21 +137,21 @@ class AlertCardTests(unittest.TestCase):
         self.assertEqual(fake["custom_id"], "fake")
 
         offer.title, offer.retailer = "Test DDR5 6000MHz CL30", Retailer.ELARA
-        card = notify.payload(offer, 23499, True, None)["embeds"][0]
+        card = cards.payload(offer, 23499, True, None)["embeds"][0]
         self.assertEqual(card["title"], "🟢 16 GB Good RAM · €234.99")
         self.assertTrue(card["description"].endswith("**Elara** · delivered"))
 
     def test_short_rate_limits_retry_and_long_ones_wait_for_the_next_scan(self):
-        self.assertEqual(notify.retry_delay(b'{"retry_after":0.5}'), 0.5)
-        self.assertIsNone(notify.retry_delay(b'{"retry_after":120}'))
-        self.assertIsNone(notify.retry_delay(b'{"retry_after":-1}'))
+        self.assertEqual(cards.retry_delay(b'{"retry_after":0.5}'), 0.5)
+        self.assertIsNone(cards.retry_delay(b'{"retry_after":120}'))
+        self.assertIsNone(cards.retry_delay(b'{"retry_after":-1}'))
 
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_discord_client_can_be_created(self):
-        client = bot.create_client("token", 1)
-        self.assertEqual(client.intents, discord.Intents.none())
-        await client.close()
+        created = client.create_client("token", 1)
+        self.assertEqual(created.intents, discord.Intents.none())
+        await created.close()
 
 
 if __name__ == "__main__":

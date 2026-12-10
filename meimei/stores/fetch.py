@@ -7,8 +7,8 @@ import urllib.request
 from dataclasses import dataclass
 from http.client import HTTPException
 
-from .models import RAM_CAPACITIES, Category, Offer, Retailer
-from .stores import amazon, cex, paradigit, retailers
+from ..models import RAM_CAPACITIES, Category, Offer, Retailer
+from . import amazon, cex, paradigit, retailers
 
 USER_AGENT = "ram-gpu-watch/0.1"
 AMAZON_SEARCH_DELAY = 2

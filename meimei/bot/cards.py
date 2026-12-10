@@ -5,7 +5,7 @@ import time
 import urllib.error
 import urllib.request
 
-from .models import RamTier
+from ..models import RamTier
 
 _USER_AGENT = "DiscordBot (https://github.com/discord/discord-api-docs, ram-gpu-watch/0.1)"
 _RATE_LIMITED = "Discord rate limit reached. Remaining alerts will retry on the next check"

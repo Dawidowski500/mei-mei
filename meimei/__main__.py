@@ -5,8 +5,9 @@ import os
 import re
 import sys
 
-from . import alerts, bot
-from .notify import Poster
+from .bot import client
+from .bot.cards import Poster
+from .scan import scanner
 
 
 def _in_range(low, high):
@@ -51,9 +52,9 @@ def main(argv=None):
         token, channel_id = credentials()
         poster = Poster(token, channel_id)
         if args.check:
-            alerts.check(args.pages, poster)
+            scanner.check(args.pages, poster)
         else:
-            bot.run(token, poster, args.pages, args.interval * 60)
+            client.run(token, poster, args.pages, args.interval * 60)
     except KeyboardInterrupt:
         pass
     except Exception as error:

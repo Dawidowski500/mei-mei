@@ -10,10 +10,11 @@ import aiohttp
 import discord
 from discord import app_commands
 
-from . import alerts
+from ..scan import scanner
+from ..scan.files import locked, read_json, save_json, state_dir
+from ..scan.targets import Thresholds
 from .buttons import handle_button
 from .dashboard import dashboard_embed, scan_reply
-from .files import locked, read_json, save_json, state_dir
 
 COMMANDS = {
     "status": "Show the last price scan and alert targets",
@@ -166,10 +167,10 @@ async def _serve(token, poster, pages, interval_seconds):
     stopping = asyncio.Event()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stopping.set)
     # A daemon thread, so that stopping the bot doesn't wait for a scan to finish.
-    scanner = threading.Thread(
-        target=alerts.watch, args=(pages, interval_seconds, poster), daemon=True
+    scanning = threading.Thread(
+        target=scanner.watch, args=(pages, interval_seconds, poster), daemon=True
     )
-    scanner.start()
+    scanning.start()
     print(f"Watching for deals every {interval_seconds // 60} minutes.", flush=True)
     gateway = asyncio.create_task(client.start(token))
     panels = asyncio.create_task(watch_panels(client, scan, panels_path))
@@ -195,5 +196,5 @@ def run(token, poster, pages, interval_seconds):
         locked(state_dir() / f"discord-{channel_id}.watcher.lock", busy),
     ):
         # Fails now, not in the background, if alerts.json is wrong.
-        alerts.Thresholds.load()
+        Thresholds.load()
         asyncio.run(_serve(token, poster, pages, interval_seconds))

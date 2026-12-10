@@ -4,7 +4,7 @@ import sys
 
 import discord
 
-from .files import read_json, save_json
+from ..scan.files import read_json, save_json
 
 
 def alert_url(content):
