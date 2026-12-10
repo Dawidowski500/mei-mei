@@ -9,7 +9,7 @@ A Discord bot that watches Irish prices for **desktop DDR5 RAM** and the **Radeo
 
 ## Quick start
 
-You need Linux (including Raspberry Pi OS) or macOS, and [uv](https://docs.astral.sh/uv/), which installs the right Python and libraries for you.
+You need Linux or macOS, and [uv](https://docs.astral.sh/uv/), which installs the right Python and libraries for you.
 
 ### 1. Create the Discord bot
 
@@ -46,51 +46,6 @@ Stop the bot, then:
 git pull
 uv run --no-dev --env-file .env meimei
 ```
-
-## Running on a Raspberry Pi
-
-To keep the bot running after you log out, and start it when the Pi boots, create `~/.config/systemd/user/meimei.service`. This assumes the project is in `~/mei-mei`.
-
-```ini
-[Unit]
-Description=Mei Mei price bot
-
-[Service]
-WorkingDirectory=%h/mei-mei
-EnvironmentFile=%h/mei-mei/.env
-ExecStart=%h/.local/bin/uv run --locked --no-dev meimei
-Restart=on-failure
-RestartSec=30
-
-[Install]
-WantedBy=default.target
-```
-
-Then turn it on:
-
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now meimei
-sudo loginctl enable-linger "$USER"
-```
-
-| To | Run |
-|---|---|
-| See the log | `journalctl --user -u meimei -f` |
-| Restart after updating | `systemctl --user restart meimei` |
-| Stop it | `systemctl --user stop meimei` |
-
-### Moving from another computer
-
-Stop the bot there first, or you'll get every alert twice. To keep your price history, hidden listings and targets, run this on the old computer:
-
-```sh
-ssh pi@raspberrypi 'mkdir -p ~/.local/state ~/.config'
-scp -r ~/.local/state/ram-gpu-watch pi@raspberrypi:.local/state/
-scp -r ~/.config/ram-gpu-watch pi@raspberrypi:.config/   # only if you changed your targets
-```
-
-Replace `pi@raspberrypi` with your Pi's username and hostname.
 
 ## Using it in Discord
 
