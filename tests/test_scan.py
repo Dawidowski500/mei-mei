@@ -7,9 +7,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from meimei import alerts, fx, state
-from meimei.fetch import Catalog
 from meimei.models import Availability, Category, Offer, RamTier, Retailer
+from meimei.scan import ranking, scanner, state
+from meimei.scan.targets import Thresholds
+from meimei.stores import fx
+from meimei.stores.fetch import Catalog
 
 RAM, GPU = Category.RAM, Category.GPU
 RATE = fx.parse('<Cube time="2026-12-09"><Cube currency="GBP" rate="0.8"/></Cube>')
@@ -31,25 +33,25 @@ def offer(retailer, price, **changes):
 
 class AlertTests(unittest.TestCase):
     def test_targets_distinguish_delivered_from_checkout_prices(self):
-        limits = alerts.Thresholds.default()
+        limits = Thresholds.default()
         gpu = offer(Retailer.PARADIGIT, 84_005)
         target = limits.target(GPU, gpu)
         self.assertEqual(target, 85_000)
         self.assertEqual(
-            alerts.under(alerts.observe(gpu, None), target), alerts.ABOVE_OR_UNAVAILABLE
+            ranking.under(ranking.observe(gpu, None), target), ranking.ABOVE_OR_UNAVAILABLE
         )
         gpu.price = 84_004
         self.assertEqual(
-            alerts.under(alerts.observe(gpu, None), target), alerts.Priced(84_999, True)
+            ranking.under(ranking.observe(gpu, None), target), ranking.Priced(84_999, True)
         )
         uk = offer(Retailer.OVERCLOCKERS, 60_000)
-        self.assertEqual(alerts.observe(uk, None), alerts.UNKNOWN)
-        self.assertEqual(alerts.observe(uk, RATE), alerts.Priced(75_000, False))
+        self.assertEqual(ranking.observe(uk, None), ranking.UNKNOWN)
+        self.assertEqual(ranking.observe(uk, RATE), ranking.Priced(75_000, False))
         for size, target in [(16, 15_000), (32, 30_000), (64, 60_000)]:
             ram = offer(Retailer.MEMORYC, target, ram_gb=size)
             self.assertEqual(limits.target(RAM, ram), target)
             self.assertEqual(
-                alerts.under(alerts.observe(ram, None), target), alerts.ABOVE_OR_UNAVAILABLE
+                ranking.under(ranking.observe(ram, None), target), ranking.ABOVE_OR_UNAVAILABLE
             )
         self.assertIsNone(limits.target(RAM, offer(Retailer.MEMORYC, 1, ram_gb=8)))
 
@@ -58,22 +60,24 @@ class AlertTests(unittest.TestCase):
         unavailable = offer(Retailer.AMAZON_DE, 70_000, stock=Availability.UNAVAILABLE)
         uk = offer(Retailer.AMAZON_UK, 69_600)
         other = offer(Retailer.PARADIGIT, 84_105)
-        best = alerts.BestListings(alerts.Thresholds.default())
+        best = ranking.BestListings(Thresholds.default())
         for listing in (unavailable, other, uk, amazon):
-            self.assertEqual(best.consider(GPU, listing, 85_000, RATE), alerts.ABOVE_OR_UNAVAILABLE)
-        self.assertEqual(best.all[alerts.GPU_WATCH][0]["retailer"], "Paradigit")
-        self.assertEqual(best.other[alerts.GPU_WATCH][0]["retailer"], "Paradigit")
-        deal = best.amazon[alerts.GPU_WATCH][0]
+            self.assertEqual(
+                best.consider(GPU, listing, 85_000, RATE), ranking.ABOVE_OR_UNAVAILABLE
+            )
+        self.assertEqual(best.all[ranking.GPU_WATCH][0]["retailer"], "Paradigit")
+        self.assertEqual(best.other[ranking.GPU_WATCH][0]["retailer"], "Paradigit")
+        deal = best.amazon[ranking.GPU_WATCH][0]
         self.assertEqual((deal["retailer"], deal["cents"]), ("Amazon IE", 86_000))
         self.assertFalse(deal["delivered"])
 
     def test_eight_gb_is_compared_without_enabling_alerts(self):
-        thresholds = alerts.Thresholds.default()
+        thresholds = Thresholds.default()
         listing = offer(Retailer.AMAZON_DE, 12_000, ram_gb=8)
-        best = alerts.BestListings(thresholds)
+        best = ranking.BestListings(thresholds)
         self.assertEqual(
             best.consider(RAM, listing, thresholds.target(RAM, listing), None),
-            alerts.ABOVE_OR_UNAVAILABLE,
+            ranking.ABOVE_OR_UNAVAILABLE,
         )
         self.assertEqual(best.amazon[(8, RamTier.GOOD)][0]["cents"], 12_000)
         self.assertEqual(
@@ -91,7 +95,7 @@ class AlertTests(unittest.TestCase):
             offer(Retailer.AMAZON_IE, 19_000, ram_gb=32),
             offer(Retailer.AMAZON_DE, 8_000, ram_gb=64, stock=Availability.UNAVAILABLE),
         ]
-        best = alerts.BestListings(alerts.Thresholds.default())
+        best = ranking.BestListings(Thresholds.default())
         best.consider(RAM, offer(Retailer.AMAZON_IE, 13_000, ram_gb=16), 15_000, None)
         best.add_amazon_fallbacks(snapshots, [(RAM, Retailer.AMAZON_DE)], None)
         fresh = best.amazon[(16, RamTier.GOOD)][0]
@@ -110,16 +114,16 @@ class AlertTests(unittest.TestCase):
         slow = ram("slow", "DDR5 4800MHz CL40", 2_000)
         mid = ram("mid", "DDR5 5600MHz CL40", 3_000)
         good = ram("good", "DDR5 6000MHz CL30", 4_000)
-        best = alerts.BestListings(alerts.Thresholds.default(), {fake.url})
+        best = ranking.BestListings(Thresholds.default(), {fake.url})
         for listing, alerted in [(fake, False), (slow, False), (mid, True), (good, True)]:
             observation = best.consider(RAM, listing, 30_000, None)
-            self.assertEqual(observation != alerts.ABOVE_OR_UNAVAILABLE, alerted)
+            self.assertEqual(observation != ranking.ABOVE_OR_UNAVAILABLE, alerted)
         self.assertEqual(best.all[(32, RamTier.GOOD)][0]["url"], good.url)
         self.assertEqual(best.all[(32, RamTier.MID)][0]["url"], mid.url)
         self.assertEqual(len(best.all), 2)
 
     def test_alerts_are_sent_once_and_rearm_after_stock_or_price_changes(self):
-        priced = alerts.Priced(70_000, False)
+        priced = ranking.Priced(70_000, False)
         active = set()
 
         def broken(_):
@@ -129,30 +133,32 @@ class AlertTests(unittest.TestCase):
             raise AssertionError("should not notify")
 
         with self.assertRaises(RuntimeError):
-            alerts.record(active, "key", priced, broken)
+            ranking.record(active, "key", priced, broken)
         self.assertEqual(active, set())
-        self.assertIs(alerts.record(active, "key", priced, lambda _: None), True)
-        self.assertIsNone(alerts.record(active, "key", alerts.UNKNOWN, unexpected))
-        self.assertIsNone(alerts.record(active, "key", priced, unexpected))
-        self.assertIs(alerts.record(active, "key", alerts.ABOVE_OR_UNAVAILABLE, unexpected), False)
-        self.assertIs(alerts.record(active, "key", priced, lambda _: None), True)
+        self.assertIs(ranking.record(active, "key", priced, lambda _: None), True)
+        self.assertIsNone(ranking.record(active, "key", ranking.UNKNOWN, unexpected))
+        self.assertIsNone(ranking.record(active, "key", priced, unexpected))
+        self.assertIs(
+            ranking.record(active, "key", ranking.ABOVE_OR_UNAVAILABLE, unexpected), False
+        )
+        self.assertIs(ranking.record(active, "key", priced, lambda _: None), True)
 
     def test_config_with_an_old_ps5_target_loads_and_typos_are_rejected(self):
-        config = alerts.Thresholds.from_json({"gpu_under_eur": 800, "ps5_pro_under_eur": 750})
+        config = Thresholds.from_json({"gpu_under_eur": 800, "ps5_pro_under_eur": 750})
         self.assertEqual(config.gpu_under_eur, 800)
         self.assertNotIn("ps5_pro_under_eur", config.to_json())
         for bad in ({"gpu_under": 800}, {"gpu_under_eur": "800"}, {"ram_under_eur": {"16": -1}}):
             with self.assertRaises(ValueError):
-                alerts.Thresholds.from_json(bad)
+                Thresholds.from_json(bad)
 
     def test_scan_report_matches_the_shape_the_dashboard_reads(self):
-        thresholds = alerts.Thresholds(850, {16: 150, 32: 300})
-        best = alerts.BestListings(thresholds)
+        thresholds = Thresholds(850, {16: 150, 32: 300})
+        best = ranking.BestListings(thresholds)
         gpu = offer(
             Retailer.PARADIGIT, 84_004, title="Test RX 9070 XT", url="https://example.com/gpu"
         )
         best.consider(GPU, gpu, 85_000, None)
-        report = alerts.scan_report(
+        report = ranking.scan_report(
             thresholds,
             best,
             checked_at=1_796_800_000,
@@ -192,11 +198,11 @@ class ScanTests(unittest.TestCase):
             environment = {"XDG_STATE_HOME": directory, "XDG_CONFIG_HOME": directory}
             with (
                 patch.dict(os.environ, environment),
-                patch.object(alerts, "fetch_all", stores),
-                patch.object(alerts.fx, "fetch", side_effect=OSError("offline")),
+                patch.object(scanner, "fetch_all", stores),
+                patch.object(scanner.fx, "fetch", side_effect=OSError("offline")),
             ):
-                self.assertEqual(alerts.check(3, poster), 1)
-                self.assertEqual(alerts.check(3, poster), 0)
+                self.assertEqual(scanner.check(3, poster), 1)
+                self.assertEqual(scanner.check(3, poster), 0)
             saved = Path(directory) / "ram-gpu-watch"
             report = json.loads((saved / "discord-1.scan.json").read_text())
             self.assertEqual((report["complete"], report["failed"]), (1, 1))

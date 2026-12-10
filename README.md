@@ -217,13 +217,11 @@ Price history, alert history and hidden listings are kept in `~/.local/state/ram
 
 ## Development
 
-| Path | What it does |
+| Folder | What it does |
 |---|---|
-| `meimei/stores/` | Reads each store's pages |
-| `meimei/fetch.py` | Downloads them |
-| `meimei/alerts.py` | Runs a scan, ranks listings and decides what to alert on |
-| `meimei/notify.py` | Posts alert cards |
-| `meimei/bot.py`, `dashboard.py`, `buttons.py` | Commands, the dashboard and the Fake button |
+| `meimei/stores/` | Downloads store pages and the exchange rate, and reads the prices |
+| `meimei/scan/` | Runs a scan, ranks listings, decides what to alert on and saves the results |
+| `meimei/bot/` | Alert cards, the dashboard, commands and the Fake button |
 
 ```sh
 uv run ruff format .

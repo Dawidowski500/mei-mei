@@ -3,7 +3,7 @@
 import time
 
 from .files import locked, read_json, save_json
-from .models import Category, Offer, Retailer, is_laptop_ram
+from ..models import Category, Offer, Retailer, is_laptop_ram
 
 
 class Snapshot:

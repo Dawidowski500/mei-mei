@@ -10,8 +10,8 @@
 - [ ] Bug fix
 - [ ] Retailer parser change (a site changed its markup, URL or product ID)
 - [ ] Alert logic or thresholds (`alerts.json`, deal rules)
-- [ ] Discord bot / embeds / slash commands (`meimei/bot.py`, `meimei/dashboard.py`)
-- [ ] Saved state or config format (`meimei/state.py`, price history, `alerts.json`)
+- [ ] Discord bot / embeds / slash commands (`meimei/bot/`)
+- [ ] Saved state or config format (`meimei/scan/state.py`, price history, `alerts.json`)
 - [ ] CI, tests or tooling
 - [ ] Docs only
 - [ ] Refactor with no behaviour change
