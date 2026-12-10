@@ -22,20 +22,32 @@ FIXTURE = ROOT / "tests" / "fixtures" / "scan_report.json"
 REPORT = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
 
-class PanelTests(unittest.TestCase):
-    def test_panels_are_current_best_and_status(self):
-        panels = gateway.panel_embeds(discord, REPORT)
-        self.assertEqual(set(panels), {"current_best", "status"})
-        self.assertEqual(panels["current_best"].title, "Current Best")
+class DashboardTests(unittest.TestCase):
+    def test_amazon_and_other_stores_are_separate(self):
+        text = gateway.dashboard_embed(discord, REPORT).description
+        amazon, other = text.split("### 🏬 Other stores")
+        self.assertIn("Nothing in stock found", amazon)
+        self.assertIn("**9070 XT**  **€850** [Paradigit](https://example.com/gpu) ✅", other)
 
-    def test_panels_before_the_first_scan(self):
-        panels = gateway.panel_embeds(discord, None)
-        self.assertEqual(set(panels), {"current_best", "status"})
-        self.assertIn("Waiting", panels["current_best"].description)
+    def test_ram_tiers_share_a_line_per_size(self):
+        def deal(watch, cents, retailer):
+            return {"watch": watch, "cents": cents, "retailer": retailer,
+                    "url": "https://example.com/ram", "estimated": False}
 
-    def test_comparison_lists_the_watch(self):
-        embed = gateway.current_best_embed(discord, REPORT)
-        self.assertEqual([field.name for field in embed.fields], ["RX 9070 XT"])
+        text = gateway.store_section(
+            "📦 Amazon",
+            [deal("32 GB DDR5 · Good", 43900, "Amazon DE"), deal("32 GB DDR5 · Mid", 29900, "Amazon IE")],
+            ["32 GB DDR5 · Good", "32 GB DDR5 · Mid", "64 GB DDR5 · Good"],
+            REPORT["targets"],
+        )
+        self.assertEqual(
+            text,
+            "### 📦 Amazon\n**32 GB**  🟢 **€439** [DE](https://example.com/ram)"
+            "  ·  🟡 **€299** [IE](https://example.com/ram) ✅",
+        )
+
+    def test_before_the_first_scan(self):
+        self.assertIn("Waiting", gateway.dashboard_embed(discord, None).description)
 
     def test_status_lists_every_target(self):
         _, targets = gateway.scan_status(REPORT)
@@ -62,10 +74,6 @@ class MarkdownLinkTests(unittest.TestCase):
         self.assertEqual(gateway.markdown_link("Shop", ""), "Shop")
         self.assertEqual(gateway.markdown_link("Shop", "https://e.com/" + "a" * 300), "Shop")
 
-    def test_comparison_line_links_the_retailer(self):
-        deal = REPORT["current_best"][0]
-        self.assertIn("[Paradigit](https://example.com/gpu)", gateway.comparison_line("All stores", deal))
-
 
 class FakeListingTests(unittest.TestCase):
     def test_reads_the_link_from_an_alert(self):
@@ -88,7 +96,7 @@ class ButtonTests(unittest.IsolatedAsyncioTestCase):
             type=discord.InteractionType.component,
             data={"custom_id": "fake"},
             channel_id=1,
-            message=SimpleNamespace(content="Alert\n<https://example.com/ram>"),
+            message=SimpleNamespace(content="", embeds=[SimpleNamespace(url="https://example.com/ram")]),
             response=SimpleNamespace(edit_message=AsyncMock()),
         )
         with TemporaryDirectory() as directory:
@@ -96,7 +104,8 @@ class ButtonTests(unittest.IsolatedAsyncioTestCase):
             await gateway.handle_button(interaction, discord, 1, path)
             self.assertEqual(json.loads(path.read_text()), ["https://example.com/ram"])
         view = interaction.response.edit_message.await_args.kwargs["view"]
-        self.assertEqual(view.children[0].custom_id, "unfake")
+        self.assertEqual(view.children[0].url, "https://example.com/ram")
+        self.assertEqual(view.children[1].custom_id, "unfake")
 
 
 class CommandRegistrationTests(unittest.TestCase):

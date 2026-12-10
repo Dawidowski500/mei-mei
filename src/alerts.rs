@@ -111,6 +111,7 @@ struct ScanReport<'a> {
     deals: Vec<&'a Deal<'a>>,
     current_best: Vec<&'a Deal<'a>>,
     amazon_best: Vec<&'a Deal<'a>>,
+    other_best: Vec<&'a Deal<'a>>,
     amazon_failed: Vec<String>,
     amazon_uk_rate_missing: bool,
     comparison_watches: Vec<String>,
@@ -149,6 +150,8 @@ type RankedListings<'a> = BTreeMap<Watch, (Deal<'a>, Option<u64>)>;
 struct BestListings<'a> {
     all: RankedListings<'a>,
     amazon: RankedListings<'a>,
+    /// Every store except Amazon.
+    other: RankedListings<'a>,
     ram_watches: BTreeSet<u16>,
     /// URLs of listings marked as fake in Discord.
     blocked: BTreeSet<String>,
@@ -168,6 +171,7 @@ impl<'a> BestListings<'a> {
         Self {
             all: BTreeMap::new(),
             amazon: BTreeMap::new(),
+            other: BTreeMap::new(),
             ram_watches,
             blocked,
         }
@@ -287,9 +291,12 @@ fn consider_listing<'a>(
         let Some(watch) = best.watch(category, offer) else {
             return Observation::AboveOrUnavailable;
         };
-        for ranking in std::iter::once(&mut best.all)
-            .chain(offer.retailer.is_amazon().then_some(&mut best.amazon))
-        {
+        let store_group = if offer.retailer.is_amazon() {
+            &mut best.amazon
+        } else {
+            &mut best.other
+        };
+        for ranking in [&mut best.all, store_group] {
             rank_listing(ranking, watch, offer, cents, delivered, target, None);
         }
     }
@@ -378,18 +385,13 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
     for (category, _, catalog) in &catalogs {
         for offer in &catalog.offers {
             let key = format!("{}:{}", category.label(), offer.history_key());
-            let observation = consider_listing(
-                &mut best,
-                *category,
-                offer,
-                thresholds.target(*category, offer),
-                rate.as_ref(),
-            );
+            let target = thresholds.target(*category, offer);
+            let observation = consider_listing(&mut best, *category, offer, target, rate.as_ref());
             match record(&mut active, key, observation, |cents, delivered| {
                 if notification_error.is_some() {
                     anyhow::bail!("Discord delivery paused until the next check");
                 }
-                bot.notify(offer, cents, delivered)
+                bot.notify(offer, cents, delivered, target)
             }) {
                 Ok(changed) => {
                     if let Some(notified) = changed {
@@ -424,6 +426,7 @@ fn check(price_path: &Path, pages: u8, bot: &Bot) -> Result<usize> {
             .collect(),
         current_best: best.all.values().map(|(deal, _)| deal).collect(),
         amazon_best: best.amazon.values().map(|(deal, _)| deal).collect(),
+        other_best: best.other.values().map(|(deal, _)| deal).collect(),
         amazon_failed: amazon_failed
             .iter()
             .map(|(category, retailer)| format!("{} {}", retailer.label(), category.label()))

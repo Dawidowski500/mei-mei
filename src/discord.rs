@@ -56,13 +56,19 @@ impl Bot {
         self.channel_id
     }
 
-    pub fn notify(&self, offer: &Offer, cents: u64, delivered: bool) -> Result<()> {
+    pub fn notify(
+        &self,
+        offer: &Offer,
+        cents: u64,
+        delivered: bool,
+        target: Option<u64>,
+    ) -> Result<()> {
         let endpoint = format!(
             "https://discord.com/api/v10/channels/{}/messages",
             self.channel_id
         );
         let auth = format!("Bot {}", self.token);
-        let body = payload(offer, cents, delivered).to_string();
+        let body = payload(offer, cents, delivered, target).to_string();
         let post = || {
             self.agent
                 .post(&endpoint)
@@ -85,7 +91,9 @@ impl Bot {
         }
         match status.as_u16() {
             401 => bail!("Discord rejected the bot token (HTTP 401)"),
-            403 => bail!("Discord bot needs View Channel and Send Messages permissions (HTTP 403)"),
+            403 => bail!(
+                "Discord bot needs View Channel, Send Messages and Embed Links permissions (HTTP 403)"
+            ),
             404 => {
                 bail!("Discord alert channel was not found or the bot cannot view it (HTTP 404)")
             }
@@ -111,17 +119,25 @@ fn retry_delay(body: Option<&str>) -> Option<Duration> {
         .then(|| Duration::from_secs_f64(rate_limit.retry_after))
 }
 
-fn payload(offer: &Offer, cents: u64, delivered: bool) -> Value {
+fn payload(offer: &Offer, cents: u64, delivered: bool, target: Option<u64>) -> Value {
     let estimated = if offer.retailer.currency() == '£' {
         "≈"
     } else {
         ""
     };
     let price = format!("{estimated}{}", money('€', cents));
-    let (kind, basis) = if delivered {
-        ("Deal", "delivered")
+    let basis = if delivered {
+        "delivered"
     } else {
-        ("Check checkout", "item price")
+        "check delivery at checkout"
+    };
+    let tier = offer
+        .ram_gb
+        .and_then(|gb| Some((gb, RamTier::from_title(&offer.title)?)));
+    let (name, color) = match tier {
+        Some((gb, RamTier::Good)) => (format!("🟢 {gb} GB Good RAM"), 0x2ECC71),
+        Some((gb, RamTier::Mid)) => (format!("🟡 {gb} GB Mid RAM"), 0xF1C40F),
+        None => ("🎮 RX 9070 XT".to_owned(), 0x3273D5),
     };
     let title: String = offer
         .title
@@ -129,22 +145,32 @@ fn payload(offer: &Offer, cents: u64, delivered: bool) -> Value {
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
-        .take(400)
+        .take(120)
         .collect();
-    let url = offer.url.replace('<', "%3C").replace('>', "%3E");
-    let tier = offer
-        .ram_gb
-        .and_then(|_| RamTier::from_title(&offer.title))
-        .map_or_else(String::new, |tier| format!(" · {} RAM", tier.label()));
+    let mut description = format!("{title}\n**{}** · {basis}", offer.retailer.label());
+    if let Some(target) = target.filter(|target| *target > cents) {
+        description.push_str(&format!(
+            "\n{} under your {} target",
+            money('€', target - cents),
+            money('€', target)
+        ));
+    }
+    let mut buttons = Vec::new();
+    // Discord rejects link buttons with longer URLs. The card title still links.
+    if offer.url.len() <= 512 {
+        buttons.push(json!({ "type": 2, "style": 5, "label": "Open listing", "url": &offer.url }));
+    }
+    // The Gateway launcher handles clicks on this button.
+    buttons.push(json!({ "type": 2, "style": 4, "label": "Fake", "custom_id": "fake" }));
     json!({
-        "content": format!("**{kind} · {} · {price} {basis}{tier}**\n{title}\n<{url}>", offer.retailer.label()),
-        // The Gateway launcher handles clicks on this button.
-        "components": [{
-            "type": 1,
-            "components": [{ "type": 2, "style": 4, "label": "Fake", "custom_id": "fake" }],
+        "embeds": [{
+            "title": format!("{name} · {price}"),
+            "url": &offer.url,
+            "description": description,
+            "color": color,
         }],
+        "components": [{ "type": 1, "components": buttons }],
         "allowed_mentions": { "parse": [] },
-        "flags": 4,
     })
 }
 

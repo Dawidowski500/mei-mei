@@ -35,6 +35,17 @@
     }
   ],
   "amazon_best": [],
+  "other_best": [
+    {
+      "watch": "RX 9070 XT",
+      "title": "Test RX 9070 XT",
+      "url": "https://example.com/gpu",
+      "retailer": "Paradigit",
+      "cents": 84999,
+      "delivered": true,
+      "estimated": false
+    }
+  ],
   "amazon_failed": [],
   "amazon_uk_rate_missing": false,
   "comparison_watches": [

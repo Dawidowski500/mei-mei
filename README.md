@@ -45,7 +45,7 @@ Other RAM is hidden, including listings whose title leaves out the speed or CL. 
 
 ## Fake listings
 
-Each alert has a **Fake** button. Pressing it hides that listing from alerts, `/deals` and **Current Best** from the next scan on. Press **Undo** on the same message to bring it back. The buttons work while the Gateway launcher is running. Blocked links are saved per channel in `discord-<channel ID>.blocked.json`, next to the price history.
+Each alert has a **Fake** button. Pressing it hides that listing from alerts, `/deals` and the dashboard from the next scan on. Press **Undo** on the same message to bring it back. The buttons work while the Gateway launcher is running. Blocked links are saved per channel in `discord-<channel ID>.blocked.json`, next to the price history.
 
 ## Discord price alerts
 
@@ -60,14 +60,14 @@ Default targets are strictly below €850 for an RX 9070 XT, €150 for a 16 GB 
 
 **Deal** uses the delivered price where available. **Check checkout** uses the item price when Irish shipping or charges are unknown. The bot alerts on in-stock listings and follows the watcher's existing stock assumption for priced Amazon listings. A listing alerts again after a later check puts it at or above the target or reports it as out of stock. Failed Discord posts are retried on subsequent checks. A failed storefront check preserves the existing alert history. The bot keeps its alert history per channel.
 
-## Slash commands and channel panels
+## Slash commands and dashboard
 
 - `/status` shows the last scan time, check results, and alert thresholds.
 - `/deals` shows the lowest qualifying price found for each target in the last scan, including listings already posted as alerts.
-- `/current-best` and the **Current Best** panel compare the cheapest in-stock listing from all stores with the cheapest across Amazon Ireland, Germany, and the UK. The comparison covers RX 9070 XT, 8 GB, 16 GB, 32 GB, 64 GB, and any extra RAM sizes with active targets. It includes prices above alert thresholds and uses delivered prices where available. Item prices with unknown Irish fees are marked **check checkout**. Priced Amazon listings use the same stock rules as alerts.
+- `/current-best` and the **Price Dashboard** show the cheapest in-stock Good and Mid RAM per size, plus the RX 9070 XT, with Amazon Ireland, Germany and the UK listed separately from all other stores. A ✅ marks a price under its alert target. Prices use delivery costs where known, so some may cost more at checkout. Priced Amazon listings use the same stock rules as alerts.
 
-The comparison lists failed Amazon checks. When a watch has no fresh Amazon result, a saved listing from a failed storefront can appear with its last-check time. Cached prices stay outside the all-store comparison and alert decisions.
+The dashboard lists failed Amazon checks. When a watch has no fresh Amazon result, a saved listing from a failed storefront can appear with its last-check time. Cached prices stay outside alert decisions.
 
 The commands reply privately in the alerts channel. If Discord blocks command registration, check that the app is installed in your server with the `applications.commands` scope. [Discord application commands](https://docs.discord.com/developers/interactions/application-commands#authorizing-your-application)
 
-The Gateway launcher also creates two embed messages in the alerts channel. **Current Best** lists in-stock prices and links. **Bot Status** shows the last scan time, check results, alert count, and targets. The bot edits the same messages after each scan, every 15 minutes by default. It remembers their IDs across restarts and replaces a deleted message after the next scan. Give the bot **Embed Links** in the alerts channel. [Discord permissions](https://docs.discord.com/developers/topics/permissions)
+The Gateway launcher keeps one **Price Dashboard** message in the alerts channel and edits it after each scan, every 15 minutes by default. It remembers the message across restarts and replaces it after the next scan if deleted. Give the bot **Embed Links** in the alerts channel, which the dashboard and alert cards need. [Discord permissions](https://docs.discord.com/developers/topics/permissions)
