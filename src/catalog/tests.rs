@@ -59,3 +59,34 @@ fn amazon_searches_ram_generally_and_by_capacity() {
         .map(|query| format!("https://www.amazon.de/s?k={query}&i=computers"))
     );
 }
+
+#[test]
+fn ram_tiers_come_from_speed_and_latency_in_the_title() {
+    let tier = RamTier::from_title;
+    for title in [
+        "DDR5 64GB 6000MHz CL30",
+        "Vengeance DDR5 6000MHz C30-36-36-76",
+        "FURY Beast 6400MT/s DDR5 CL32",
+        "DDR5-6000 CL36 kit",
+        "DDR5 64GB PC 6000 CL30",
+        "DDR5 (PC5-48000) CL30",
+    ] {
+        assert_eq!(tier(title), Some(RamTier::Good), "{title}");
+    }
+    for title in [
+        "DDR5 6000MHz CL40",
+        "DDR5 5600MHz CL36",
+        "DDR5 5600 MHz C40",
+    ] {
+        assert_eq!(tier(title), Some(RamTier::Mid), "{title}");
+    }
+    for title in [
+        "DDR5 4800MHz CL40",
+        "DDR5 5200MHz CL40",
+        "DDR5 5600MHz CL46",
+        "DDR5 6000MHz",
+        "DDR5 CL30",
+    ] {
+        assert_eq!(tier(title), None, "{title}");
+    }
+}

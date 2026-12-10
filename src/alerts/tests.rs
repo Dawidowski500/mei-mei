@@ -1,10 +1,10 @@
 use super::*;
-use crate::catalog::Retailer;
+use crate::catalog::{RamTier, Retailer};
 
 fn offer(retailer: Retailer, price: u64) -> Offer {
     Offer {
         id: "1".into(),
-        title: "Test part".into(),
+        title: "Test part DDR5 6000MHz CL30".into(),
         url: "https://example.com/product".into(),
         price: Some(price),
         stock: Availability::InStock,
@@ -82,7 +82,7 @@ fn current_best_includes_amazon_above_the_alert_target_and_excludes_unavailable_
     let rate =
         fx::parse(r#"<Cube time="2026-12-09"><Cube currency="GBP" rate="0.8"/></Cube>"#).unwrap();
     let other = offer(Retailer::Paradigit, 84_105);
-    let mut best = BestListings::new(&Thresholds::default());
+    let mut best = BestListings::new(&Thresholds::default(), BTreeSet::new());
     for listing in [&unavailable, &other, &uk, &amazon] {
         assert_eq!(
             consider_listing(&mut best, Category::Gpu, listing, Some(target), Some(&rate)),
@@ -102,22 +102,29 @@ fn eight_gb_is_compared_without_enabling_alerts() {
     let thresholds = Thresholds::default();
     let mut listing = offer(Retailer::AmazonDe, 12_000);
     listing.ram_gb = Some(8);
-    let mut best = BestListings::new(&thresholds);
+    let mut best = BestListings::new(&thresholds, BTreeSet::new());
     let target = thresholds.target(Category::Ram, &listing);
     assert_eq!(
         consider_listing(&mut best, Category::Ram, &listing, target, None),
         Observation::AboveOrUnavailable
     );
-    assert_eq!(best.all[&Some(8)].0.watch, "8 GB DDR5");
-    assert_eq!(best.amazon[&Some(8)].0.cents, 12_000);
+    assert_eq!(
+        best.all[&Some((8, RamTier::Good))].0.watch,
+        "8 GB DDR5 · Good"
+    );
+    assert_eq!(best.amazon[&Some((8, RamTier::Good))].0.cents, 12_000);
     assert_eq!(
         best.watch_labels(),
         [
             "RX 9070 XT",
-            "8 GB DDR5",
-            "16 GB DDR5",
-            "32 GB DDR5",
-            "64 GB DDR5"
+            "8 GB DDR5 · Good",
+            "8 GB DDR5 · Mid",
+            "16 GB DDR5 · Good",
+            "16 GB DDR5 · Mid",
+            "32 GB DDR5 · Good",
+            "32 GB DDR5 · Mid",
+            "64 GB DDR5 · Good",
+            "64 GB DDR5 · Mid"
         ]
     );
 }
@@ -152,16 +159,19 @@ fn failed_amazon_checks_only_fill_missing_fresh_comparisons() {
         ram_gb: Some(16),
         ..offer(Retailer::AmazonIe, 13_000)
     };
-    let mut best = BestListings::new(&thresholds);
+    let mut best = BestListings::new(&thresholds, BTreeSet::new());
     consider_listing(&mut best, Category::Ram, &fresh, Some(15_000), None);
     best.add_amazon_fallbacks(&prices, &[(Category::Ram, Retailer::AmazonDe)], None);
 
-    assert_eq!(best.amazon[&Some(16)].0.cents, 13_000);
-    assert_eq!(best.amazon[&Some(16)].0.cached_at, None);
-    assert_eq!(best.amazon[&Some(32)].0.cents, 20_000);
-    assert_eq!(best.amazon[&Some(32)].0.cached_at, Some(100));
-    assert!(!best.amazon.contains_key(&Some(64)));
-    assert!(!best.all.contains_key(&Some(32)));
+    assert_eq!(best.amazon[&Some((16, RamTier::Good))].0.cents, 13_000);
+    assert_eq!(best.amazon[&Some((16, RamTier::Good))].0.cached_at, None);
+    assert_eq!(best.amazon[&Some((32, RamTier::Good))].0.cents, 20_000);
+    assert_eq!(
+        best.amazon[&Some((32, RamTier::Good))].0.cached_at,
+        Some(100)
+    );
+    assert!(!best.amazon.contains_key(&Some((64, RamTier::Good))));
+    assert!(!best.all.contains_key(&Some((32, RamTier::Good))));
 }
 
 #[test]
@@ -260,4 +270,26 @@ fn scan_report_matches_the_shape_the_discord_launcher_reads() {
     let expected: serde_json::Value =
         serde_json::from_str(include_str!("../../tests/fixtures/scan_report.json")).unwrap();
     assert_eq!(serde_json::to_value(&report).unwrap(), expected);
+}
+
+#[test]
+fn slow_ram_and_listings_marked_fake_are_not_shown_or_alerted() {
+    let ram = |url: &str, title: &str, price| Offer {
+        url: url.into(),
+        title: title.into(),
+        ram_gb: Some(32),
+        ..offer(Retailer::AmazonDe, price)
+    };
+    let fake = ram("https://example.com/fake", "DDR5 6000MHz CL30", 1_000);
+    let slow = ram("https://example.com/slow", "DDR5 4800MHz CL40", 2_000);
+    let mid = ram("https://example.com/mid", "DDR5 5600MHz CL40", 3_000);
+    let good = ram("https://example.com/good", "DDR5 6000MHz CL30", 4_000);
+    let mut best = BestListings::new(&Thresholds::default(), BTreeSet::from([fake.url.clone()]));
+    for (listing, alerts) in [(&fake, false), (&slow, false), (&mid, true), (&good, true)] {
+        let observation = consider_listing(&mut best, Category::Ram, listing, Some(30_000), None);
+        assert_eq!(observation != Observation::AboveOrUnavailable, alerts);
+    }
+    assert_eq!(best.all[&Some((32, RamTier::Good))].0.url, good.url);
+    assert_eq!(best.all[&Some((32, RamTier::Mid))].0.url, mid.url);
+    assert_eq!(best.all.len(), 2);
 }

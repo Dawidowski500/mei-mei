@@ -25,6 +25,60 @@ def read_scan(path):
         return None
 
 
+def blocked_path(channel_id):
+    return scan_path(channel_id).with_name(f"discord-{channel_id}.blocked.json")
+
+
+def alert_url(content):
+    """The listing URL on the last line of an alert message."""
+    last = content.rsplit("\n", 1)[-1]
+    if last.startswith("<http") and last.endswith(">"):
+        return last[1:-1]
+    return None
+
+
+def set_blocked(path, url, blocked):
+    try:
+        urls = set(json.loads(path.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        urls = set()
+    if blocked:
+        urls.add(url)
+    else:
+        urls.discard(url)
+    save_json(path, sorted(urls))
+
+
+def fake_view(discord, blocked):
+    view = discord.ui.View(timeout=None)
+    if blocked:
+        button = discord.ui.Button(label="Marked fake · Undo", custom_id="unfake", style=discord.ButtonStyle.secondary)
+    else:
+        button = discord.ui.Button(label="Fake", custom_id="fake", style=discord.ButtonStyle.danger)
+    view.add_item(button)
+    return view
+
+
+async def handle_button(interaction, discord, channel_id, path):
+    """Block or unblock an alert's listing. Other interactions are ignored."""
+    if interaction.type != discord.InteractionType.component:
+        return
+    action = interaction.data.get("custom_id")
+    if action not in ("fake", "unfake") or interaction.channel_id != channel_id:
+        return
+    blocked = action == "fake"
+    url = alert_url(interaction.message.content)
+    try:
+        if url is None:
+            raise ValueError("the alert has no listing link")
+        set_blocked(path, url, blocked)
+    except (OSError, ValueError, TypeError) as error:
+        print(f"Could not update blocked listings: {error}", file=sys.stderr, flush=True)
+        await interaction.response.send_message("Couldn’t save that. Check the bot log.", ephemeral=True)
+        return
+    await interaction.response.edit_message(view=fake_view(discord, blocked))
+
+
 def scan_status(report):
     targets = report["targets"]
     limits = []
@@ -145,11 +199,11 @@ def panel_embeds(discord, report):
     return {"current_best": current, "status": status}
 
 
-def save_panel_ids(path, ids):
+def save_json(path, value):
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as temporary:
         pending = Path(temporary.name)
         try:
-            json.dump(ids, temporary)
+            json.dump(value, temporary)
             temporary.flush()
             os.fsync(temporary.fileno())
         except BaseException:
@@ -172,7 +226,7 @@ async def update_panel(channel, discord, embed, ids, key, path):
             pass
     message = await channel.send(embed=embed, allowed_mentions=mentions)
     ids[key] = message.id
-    save_panel_ids(path, ids)
+    save_json(path, ids)
 
 
 async def watch_panels(client, discord, scan, path):
@@ -273,6 +327,9 @@ async def run(token, channel_id, args):
                             raise RuntimeError(
                                 f"Discord refused to register /{name} (HTTP {response.status})."
                             )
+
+        async def on_interaction(self, interaction):
+            await handle_button(interaction, discord, channel_id, blocked_path(channel_id))
 
         async def on_ready(self):
             print("Discord Gateway connected. /status, /deals and /current-best are ready.", flush=True)

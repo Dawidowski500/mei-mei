@@ -152,6 +152,49 @@ impl Retailer {
     }
 }
 
+/// How good a DDR5 kit is for a Ryzen build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RamTier {
+    Good,
+    Mid,
+}
+
+impl RamTier {
+    pub const ALL: [Self; 2] = [Self::Good, Self::Mid];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Good => "Good",
+            Self::Mid => "Mid",
+        }
+    }
+
+    /// Reads speed and CAS latency from a listing title. Kits that are slower
+    /// than mid, or whose title leaves either one out, have no tier.
+    pub fn from_title(title: &str) -> Option<Self> {
+        static SPEED: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?i)\b([4-9]\d{3})\s*(?:mhz|mt/s|mts|cl\s*\d{2})|\bddr5[\s-]+([4-9]\d{3})\b|\bpc5[\s-]*(\d{5})\b").unwrap()
+        });
+        static LATENCY: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?i)\b(?:cas(?:\s*latency)?|cl|c)[\s-]?(\d{2})\b").unwrap()
+        });
+        let speed = SPEED.captures(title)?;
+        let mts = match speed.get(1).or_else(|| speed.get(2)) {
+            Some(mts) => mts.as_str().parse::<u32>().ok()?,
+            // PC5 ratings are in MB/s, eight times the transfer rate.
+            None => speed[3].parse::<u32>().ok()? / 8,
+        };
+        let latency = LATENCY.captures(title)?[1].parse::<u32>().ok()?;
+        if mts >= 6000 && latency <= 36 {
+            Some(Self::Good)
+        } else if mts >= 5600 && latency <= 40 {
+            Some(Self::Mid)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Category {
     Ram,

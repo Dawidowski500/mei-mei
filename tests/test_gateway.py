@@ -8,6 +8,9 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import discord
 
@@ -62,6 +65,38 @@ class MarkdownLinkTests(unittest.TestCase):
     def test_comparison_line_links_the_retailer(self):
         deal = REPORT["current_best"][0]
         self.assertIn("[Paradigit](https://example.com/gpu)", gateway.comparison_line("All stores", deal))
+
+
+class FakeListingTests(unittest.TestCase):
+    def test_reads_the_link_from_an_alert(self):
+        content = "**Deal · Elara**\nSome RAM\n<https://example.com/ram>"
+        self.assertEqual(gateway.alert_url(content), "https://example.com/ram")
+        self.assertIsNone(gateway.alert_url("no link here"))
+
+    def test_blocking_and_undo_are_saved(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "blocked.json"
+            gateway.set_blocked(path, "https://example.com/a", True)
+            gateway.set_blocked(path, "https://example.com/b", True)
+            gateway.set_blocked(path, "https://example.com/a", False)
+            self.assertEqual(json.loads(path.read_text()), ["https://example.com/b"])
+
+
+class ButtonTests(unittest.IsolatedAsyncioTestCase):
+    async def test_fake_button_blocks_the_listing(self):
+        interaction = SimpleNamespace(
+            type=discord.InteractionType.component,
+            data={"custom_id": "fake"},
+            channel_id=1,
+            message=SimpleNamespace(content="Alert\n<https://example.com/ram>"),
+            response=SimpleNamespace(edit_message=AsyncMock()),
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "blocked.json"
+            await gateway.handle_button(interaction, discord, 1, path)
+            self.assertEqual(json.loads(path.read_text()), ["https://example.com/ram"])
+        view = interaction.response.edit_message.await_args.kwargs["view"]
+        self.assertEqual(view.children[0].custom_id, "unfake")
 
 
 class CommandRegistrationTests(unittest.TestCase):
